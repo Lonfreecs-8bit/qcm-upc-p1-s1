@@ -1,0 +1,4 @@
+*.json
+!manifest.json
+!package.json
+*.pdf

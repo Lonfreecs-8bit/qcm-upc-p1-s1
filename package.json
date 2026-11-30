@@ -1,0 +1,7 @@
+{
+  "name": "qcm-trainer",
+  "private": true,
+  "type": "module",
+  "description": "Outils de développement uniquement : l'app n'a besoin d'aucune installation.",
+  "scripts": { "test": "node --test" }
+}
