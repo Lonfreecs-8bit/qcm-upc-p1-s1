@@ -8,4 +8,4 @@ App web installable (PWA) pour s'entraîner aux QCM de L.AS (Université Paris C
 - Sauvegarde : Réglages > Exporter tout. Supprimer l'icône ou vider Safari efface les données.
 - Tests : `node --test`.
 
-Installation sur iPad : ouvrir l'adresse GitHub Pages dans Safari, Partager, Sur l'écran d'accueil.
+**Installation (iPad, iPhone, PC) : voir le guide [INSTALLATION.md](INSTALLATION.md).** Adresse de l'app : https://lonfreecs-8bit.github.io/qcm-upc-p1-s1/
