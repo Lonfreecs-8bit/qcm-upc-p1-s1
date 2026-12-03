@@ -1,10 +1,11 @@
 // Pièges récurrents : les propositions (QCM + lettre) sur lesquelles tu te trompes encore et encore. Fonctions pures.
 // Sources : les réponses aux QCM (coché à tort / oublié) et les cartes Vrai/Faux. Les erreurs récentes pèsent plus.
+import { scorable } from './select.js';
 const DAY = 864e5;
 
 // Vérité d'une proposition : pour une question posée « sur le FAUX », les lettres attendues sont les propositions fausses.
 export const truth = (it, l) => { const k = Array.isArray(it.key) && it.key.includes(l); return (it.flags || []).includes('question-sur-le-faux') ? !k : k; };
-export const scorableTF = it => Array.isArray(it.key) && !(it.flags || []).includes('image') && it.p;
+export const scorableTF = it => scorable(it) && it.p;
 
 // Renvoie Map "id|L" → { id, l, wrong, cocheTort, oubli, right, last: [true/false…] (plus récent à la fin), score, lastTs }
 export function propHistory(attempts, tfs, byId, now = Date.now()) {

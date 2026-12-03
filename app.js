@@ -5,7 +5,8 @@ import { validateBase, parseCorrections } from './validate.js';
 import { buildBackup, validateBackup, describeBackup, planImport } from './backup.js';
 import { replayState, toCSV } from './analytics.js';
 import { initHistory, viewStats } from './history.js';
-import { pickExam, pickQuick, todayPlan, buildDaily, scorable, examTotal, EXAM_BLOCKS, chKey, normChapters, annotateItems } from './select.js';
+import { pickExam, pickQuick, todayPlan, buildDaily, scorable, examTotal, EXAM_BLOCKS, chKey, normChapters, annotateItems, needsFigure } from './select.js';
+import * as Images from './images.js';
 import { ic, flame, medal } from './icons.js';
 import { xpFor, totalXp, levelFor, mastery as masteryOf, badgeCtx, evalBadges } from './gamify.js';
 import { bestStreak } from './analytics.js';
@@ -92,7 +93,7 @@ const colVar = c => ({ good: 'var(--ok)', mid: 'var(--wa)', low: 'var(--ko)' }[c
 const examDays = () => daysUntil(S.settings.examDate);
 const fmtDate = d => new Date(d + 'T00:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 const scorables = () => S.items.filter(scorable);
-const imgCount = () => S.items.filter(i => Array.isArray(i.key) && (i.flags || []).includes('image')).length;
+const imgCount = () => S.items.filter(i => Array.isArray(i.key) && needsFigure(i) && !scorable(i)).length; // QCM à figure dont l'image manque
 const seg = (id, opts, cur, extra = '', label = '') => `<div class="seg ${extra}" id="${id}" role="radiogroup" aria-label="${esc(label)}" style="--n:${opts.length};--k:${Math.max(0, opts.findIndex(o => o[0] === cur))}">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === cur}" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>`;
 function bindSeg(el, onChange) {
   if (!el) return;
@@ -151,6 +152,7 @@ async function noteRaceWin(raceId) {
 async function load() {
   S.mode = await DB.open();
   S.items = await DB.getAll('items');
+  await Images.load();
   S.items.sort((a, b) => a.id.localeCompare(b.id));
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
@@ -253,7 +255,7 @@ function viewHome() {
   const nseg = Math.min(total, 40), fill = total ? Math.round(done / total * nseg) : 0;
   const days = lastDays(S.days, 7), st = streak(S.days), L = level();
   const dateLong = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-  const info = `${n} QCM notés, ${imgCount()} sur schéma exclus (images absentes de la base), ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé.`;
+  const info = `${n} QCM notés, ${imgCount()} à figure sans image (non notés : importe les images dans Réglages), ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé.`;
   const pills = [backupDue ? `<a class="pill wa" href="#/settings">${ic('download', { size: 18 })}Pense à sauvegarder</a>` : '',
     sure ? `<a class="pill ko" href="#/errors">${ic('errors', { size: 18 })}${sure} erreur${plural(sure, '', 's')} « sûr de toi »</a>` : ''].join('');
   v.innerHTML = `<div class="page wide fit home">
@@ -407,9 +409,10 @@ function qBodyNode(i) {
   const s = S.session, it = s.list[i], a = s.ans[i], exam = s.mode === 'exam', t = it.tut;
   const el = document.createElement('div'); el.className = 'qbody';
   el.innerHTML = `<div class="tags"><span class="tag"><span class="dot" style="background:var(--acc)"></span>${esc(examName(it))}</span><span class="tag">Question ${esc(it.n)}</span>${t && t.name ? `<span class="tag">${esc(t.name)}</span>` : ''}</div>
-    <div class="q" id="qtext">${esc(it.q)}</div><p class="hint">Coche toutes les réponses justes.</p>
+    <div class="q" id="qtext">${esc(it.q)}</div>${Images.figuresHTML(it, 'q')}<p class="hint">Coche toutes les réponses justes.</p>
     <div role="group" aria-labelledby="qtext" class="opts">${LETTERS.map((l, k) => optHtml(l, it, k)).join('')}</div>
     ${!exam && !a.done ? `<div class="conf"><span>Ta certitude</span>${seg('conf', [['doubt', 'Doute'], ['mid', 'Moyen'], ['sure', 'Sûr']], a.conf, (a.conf ? '' : 'none'), 'Certitude')}</div>` : ''}`;
+  Images.mountFigures(el);
   el.querySelectorAll('.opt').forEach(o => { if (a.picked.includes(o.dataset.l)) { o.classList.add('sel'); o.setAttribute('aria-checked', 'true'); } });
   return el;
 }
@@ -553,6 +556,7 @@ function renderPanel(anim) {
       <span class="grow"></span>${Reports.flagHTML(it)}${Learn.favHTML(it)}<button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
     <div class="pdet" id="pdet">
     ${a.xp != null && s.mode !== 'exam' ? `<div class="pr"><label>XP</label><span class="xpg num ${a.xp ? '' : 'mut'}">+${a.xp || 0}</span><span class="grow lvmini"><span class="num">Niv. ${L.n}</span><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span></span></div>` : ''}
+    ${Images.figuresHTML(it, 'c') ? `<div class="pr"><label>Figure</label><span class="grow">${Images.figuresHTML(it, 'c')}</span></div>` : ''}
     <div class="pr"><label>Détail</label><span class="grow">${esc(detail)}</span></div>
     ${flags.includes('erratum') ? al('Erratum possible sur ce corrigé : vérifie dans ton cours ou le Tutorat.') : ''}
     ${flags.includes('question-sur-le-faux') ? al('Question posée sur le FAUX : les lettres attendues sont les propositions fausses.') : ''}
@@ -564,6 +568,7 @@ function renderPanel(anim) {
     ${Learn.notesHTML(it)}</div>
     <div class="acts2"><span></span><button type="button" class="btn pri brk" id="nx">${label}<kbd>↵</kbd></button></div>`;
   p.className = 'panel in' + (anim && !M.reduced() ? '' : ' now'); p.hidden = false; $('#qgrid').classList.add('rev');
+  Images.mountFigures(p);
   const rer = () => { const open = p.classList.contains('open'); renderPanel(false); if (open) { p.classList.add('open'); const b = $('#pmore'); if (b) b.setAttribute('aria-expanded', 'true'); } };
   Learn.bindNotes(p, it, rer);
   const fv = p.querySelector('#nfav'); if (fv) fv.onclick = async () => { const on = await Learn.toggleFav(it); fv.classList.toggle('on', on); fv.setAttribute('aria-pressed', String(on)); toast(on ? 'Ajouté aux favoris' : 'Retiré des favoris'); };
@@ -741,11 +746,12 @@ function viewSettings() {
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>
     <section class="grp"><div class="setrow"><span class="lb">Rétention visée</span><p class="desc">Un QCM revient quand tu as environ cette chance de t'en souvenir. Plus c'est haut, plus tu révises souvent. 90 % convient à la plupart des cas.</p>${seg('pr', [['0.8', '80 %'], ['0.85', '85 %'], ['0.9', '90 %'], ['0.95', '95 %']], String(S.settings.retention || 0.9), '', 'Rétention visée')}</div></section>
     <section class="grp"><div class="setrow"><label class="lb" for="ed">Date de l'examen</label><p class="desc">Les révisions sont plafonnées pour que tout soit revu avant cette date.</p><input type="date" id="ed" value="${esc(S.settings.examDate)}"></div></section>
-    <section class="grp"><div class="setrow"><span class="lb">Base de QCM</span><p class="desc num">${S.items.length} QCM chargés, ${n} notés, ${imgCount()} sur schéma exclus, ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé (non notés).</p>
+    <section class="grp"><div class="setrow"><span class="lb">Base de QCM</span><p class="desc num">${S.items.length} QCM chargés, ${n} notés, ${imgCount()} à figure sans image, ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé (non notés).</p>
       <div style="display:grid;gap:12px">${fileBtn('fbase', 'Importer ou mettre à jour la base', '.json,application/json', 'upload')}${fileBtn('fcor', 'Importer des corrections (JSON ou JSONL)', '.json,.jsonl,.txt', 'upload')}</div><div id="prev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Sauvegarde de ta progression</span><p class="desc num">${S.attempts} réponse${plural(S.attempts, '', 's')} enregistrée${plural(S.attempts, '', 's')} sur cet appareil${S.lastBackup ? ', dernière sauvegarde le ' + new Date(S.lastBackup).toLocaleDateString('fr-FR') : ''}. La sauvegarde contient tes réponses, ta répétition espacée, tes notes, ton historique de sessions et (si tu veux) la base de QCM. L'iPad et le PC ne partagent rien : exporte d'un côté, puis importe en « Fusionner » de l'autre. Supprimer l'icône ou vider Safari efface tout.</p>
       <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter tout (progression, historique, base)</button><button type="button" class="btn big block brk" id="expl">${ic('download')}Exporter la progression seule (léger)</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div><div id="bprev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 7 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
+    <div id="imgsec"></div>
     <h2>Signalements</h2>${Reports.settingsHTML()}
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes de page, historique des sessions). La base de QCM et les réglages sont conservés.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
     <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 4</p></div>`;
@@ -764,6 +770,7 @@ function viewSettings() {
   $('#exp').onclick = () => exportBackup(true); $('#expl').onclick = () => exportBackup(false);
   $('#khelp').onclick = () => ov.openHelp();
   Reports.bindSettings(v);
+  Images.settingsHTML(S.items).then(h => { const box = $('#imgsec'); if (!box) return; box.innerHTML = h; Images.bindSettings(box, S.items, () => { MASTERY = null; viewSettings(); updateFoot(); }); });
   let ask = false;
   $('#rst').onclick = async () => {
     if (!ask) { ask = true; $('#rst').textContent = 'Appuie encore pour confirmer'; return; }
@@ -970,6 +977,7 @@ window.addEventListener('hashchange', route);
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
   Notes.init({ S, DB });
+  Images.init({ S, DB, esc, ic, toast });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '2', storageMode: DB.storageMode, qctx, onChange: () => { if (currentRoute() === 'settings') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();
   Print.init({ S, DB, $, esc, ic, go, fmt });

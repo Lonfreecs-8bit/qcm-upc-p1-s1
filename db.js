@@ -1,6 +1,6 @@
-// Stockage : IndexedDB (stores : items, attempts, state, notes, kv, tf = cartes Vrai/Faux). Repli en mémoire si indisponible.
-const NAME = 'qcm-upc', VERSION = 2;
-const STORES = { items: { keyPath: 'id' }, attempts: { autoIncrement: true }, state: { keyPath: 'id' }, notes: { keyPath: 'id' }, kv: {}, tf: { autoIncrement: true } };
+// Stockage : IndexedDB (stores : items, attempts, state, notes, kv, tf = cartes Vrai/Faux, imgs = figures des QCM). Repli en mémoire si indisponible.
+const NAME = 'qcm-upc', VERSION = 3;
+const STORES = { items: { keyPath: 'id' }, attempts: { autoIncrement: true }, state: { keyPath: 'id' }, notes: { keyPath: 'id' }, kv: {}, tf: { autoIncrement: true }, imgs: { keyPath: 'id' } };
 
 let db = null, mem = null;
 const LISTS = new Set(['attempts', 'tf']); // stores à clé automatique (repli mémoire : tableaux)
@@ -15,7 +15,7 @@ export async function open() {
     });
     try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
   } catch (e) {
-    db = null; mem = { items: new Map(), attempts: [], state: new Map(), notes: new Map(), kv: new Map(), tf: [] };
+    db = null; mem = { items: new Map(), attempts: [], state: new Map(), notes: new Map(), kv: new Map(), tf: [], imgs: new Map() };
   }
   return storageMode();
 }

@@ -13,7 +13,14 @@ export function annotateItems(items, chapters) {
   return items;
 }
 
-export const scorable = it => Array.isArray(it.key) && !(it.flags || []).includes('image'); // les QCM sur schéma sont exclus (images absentes de la base)
+// Figures : un QCM les déclare par "img" (ou "imgs"). Les images sont importées à part (images.js) ; setImages reçoit l'ensemble des identifiants présents.
+let HAVE_IMG = new Set();
+export const setImages = set => { HAVE_IMG = set instanceof Set ? set : new Set(set || []); };
+export const imgIdsOf = it => (Array.isArray(it.imgs) ? it.imgs : it.img ? [it.img] : []).filter(x => typeof x === 'string' && x);
+export const needsFigure = it => (it.flags || []).includes('image') || imgIdsOf(it).length > 0;
+export const hasFigures = it => { const ids = imgIdsOf(it); return ids.length > 0 && ids.every(id => HAVE_IMG.has(id)); };
+// Noté : corrigé connu, et, si le QCM repose sur une figure, ses images sont présentes sur l'appareil (sinon il reste chargé mais exclu de la note).
+export const scorable = it => Array.isArray(it.key) && (!needsFigure(it) || hasFigures(it));
 
 // stats : Map id -> { n, last, lastTs, box, due }
 export const examTotal = (blocks = EXAM_BLOCKS) => Object.values(blocks).reduce((a, b) => a + b, 0);

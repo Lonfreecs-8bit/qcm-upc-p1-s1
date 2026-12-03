@@ -616,3 +616,14 @@ body[data-route="q"] #view { padding-bottom: 0; }
 .techpre { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); font: 500 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
 .rrow small { line-height: 1.5; } #replist select { width: auto; min-height: 40px; font-size: 15px; }
 .koc { color: var(--ko); }
+
+/* ---------- Figures des QCM ---------- */
+.qfigs { display: grid; gap: 10px; margin: 12px 0 4px; }
+.qfig { display: grid; place-items: center; padding: 6px; border-radius: 14px; border: 1px solid var(--line2); background: #fff; cursor: zoom-in; min-height: 80px; max-height: min(34vh, 320px); overflow: hidden; }
+.qfig img { max-width: 100%; max-height: min(32vh, 300px); object-fit: contain; display: block; }
+.qfig-ph { color: #667085; font-size: 15px; }
+.qfig.miss { background: color-mix(in srgb, var(--wa) 10%, var(--s1)); color: var(--tx); border-color: color-mix(in srgb, var(--wa) 50%, var(--line2)); cursor: default; padding: 12px 14px; font-size: 16px; text-align: left; justify-items: start; }
+#figov { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.88); display: grid; place-items: center; overflow: hidden; touch-action: none; }
+#figov img { max-width: 96vw; max-height: 92vh; object-fit: contain; background: #fff; border-radius: 8px; transform-origin: center; user-select: none; -webkit-user-drag: none; }
+.figclose { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; width: 48px; height: 48px; border-radius: 50%; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 30px; line-height: 1; cursor: pointer; }
+.fighint { position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; color: rgba(255,255,255,.7); font-size: 14px; pointer-events: none; }
