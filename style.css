@@ -652,3 +652,29 @@ body[data-route="q"] #view { padding-bottom: 0; }
 #doudou .say { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); width: max-content; max-width: 240px; padding: 8px 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line2); font-size: 16px; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #doudou .say.on { opacity: 1; }
 body[data-route="q"] #doudou { display: none; }
+
+/* ---------- phase 5 : lecture, menu, focus, guide ---------- */
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(fonts/atkinson-hyperlegible-400.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(fonts/atkinson-hyperlegible-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "OpenDyslexic"; src: url(fonts/opendyslexic-400.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "OpenDyslexic"; src: url(fonts/opendyslexic-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Lexend"; src: url(fonts/lexend-400.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Lexend"; src: url(fonts/lexend-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+@font-face { font-family: "Literata"; src: url(fonts/literata-400.woff2) format("woff2"); font-weight: 400 500; font-display: swap; }
+@font-face { font-family: "Literata"; src: url(fonts/literata-700.woff2) format("woff2"); font-weight: 600 700; font-display: swap; }
+:root[data-font="atkinson"] { --font: "Atkinson Hyperlegible", Inter, system-ui, sans-serif; }
+:root[data-font="lexend"] { --font: Lexend, Inter, system-ui, sans-serif; }
+:root[data-font="literata"] { --font: Literata, Georgia, serif; }
+:root[data-font="opendyslexic"] { --font: OpenDyslexic, Inter, system-ui, sans-serif; }
+:root[data-fsize="l"] { --fs-q: 38px; --fs-opt: 28px; --fs-body: 24px; --fs-label: 21px; }
+:root[data-fsize="xl"] { --fs-q: 42px; --fs-opt: 31px; --fs-body: 27px; --fs-label: 23px; }
+:root[data-lh="roomy"] body { line-height: 1.65; }
+.fontprev { margin: 8px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--s2); }
+#focusbar { position: fixed; z-index: 40; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 6px 8px 6px 16px; border-radius: 999px; background: var(--s2); border: 1px solid var(--line2); box-shadow: 0 4px 18px rgba(0,0,0,.25); }
+#focusbar.work { border-color: var(--acc); }
+#focusbar button { min-width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line2); background: var(--s1); color: var(--tx); font: inherit; cursor: pointer; }
+.morelist { display: grid; gap: 12px; }
+.morelist a { display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: var(--r-grp); background: var(--s1); border: 1px solid var(--line); color: var(--tx); text-decoration: none; }
+.faq summary { cursor: pointer; padding: 16px 18px; list-style: none; }
+.faq[open] summary { border-bottom: 1px solid var(--line); }
+.inp { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line2); background: var(--s1); color: var(--tx); font: inherit; }

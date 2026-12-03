@@ -29,6 +29,9 @@ const P = {
   calendar: '<rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   bug: '<rect x="8" y="8" width="8" height="11" rx="4"/><path d="M12 8V5M9 5.5l1.5 2M15 5.5l-1.5 2M4.5 12H8M16 12h3.5M5.5 18l3-1.5M18.5 18l-3-1.5M5.5 7.5l3 2M18.5 7.5l-3 2"/>',
   note: '<path d="M5 3.5h10l4 4v13H5zM15 3.5v4h4M8.5 12h7M8.5 16h5"/>',
+  more: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17v.1"/>',
+  timer: '<circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2.2 1.4M9.5 3h5"/>',
 };
 export function ic(name, o = {}) {
   const size = o.size || 22;

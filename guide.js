@@ -1,0 +1,38 @@
+// Guide et questions fréquentes, adaptés à la L.AS de l'Université Paris Cité. Recherche par mots (sans accents ni majuscules).
+import { norm } from './palette.js';
+export const FAQ = [
+  { id: 'start', q: 'Par où commencer ?', k: 'debut demarrer premiere fois import', a: "Importe ton fichier qcm-base-upc.json (Accueil ou Réglages). Il reste sur ton appareil. Ensuite, lance « la séance du jour » depuis l'Accueil : l'app choisit les QCM à revoir et quelques nouveaux, jusqu'à la date de ton examen." },
+  { id: 'scale', q: 'Comment les QCM sont-ils notés ?', k: 'note bareme faute point score', a: "Barème de l'UPC : aucune faute = 1 point, une faute = 0,7, deux fautes = 0,1, trois fautes ou plus = 0. Une faute, c'est une proposition fausse cochée ou une proposition juste oubliée." },
+  { id: 'chapters', q: 'Comment réviser un chapitre précis ?', k: 'chapitre matiere bloc filtrer', a: "Dans Entraîner, choisis un chapitre : ils sont classés par matière (HEA, biologie cellulaire, ICM, santé publique, biophysique, chimie, biochimie). Dans Stats puis Récompenses, touche un chapitre pour l'entraîner directement." },
+  { id: 'srs', q: 'Pourquoi un QCM revient-il à telle date ?', k: 'fsrs repetition espacee retention revision programme', a: "L'app utilise la répétition espacée (FSRS). Chaque QCM revient quand tu as à peu près 90 % de chances de t'en souvenir. Tu peux changer ce niveau dans Réglages > Rétention visée : plus haut, plus de révisions." },
+  { id: 'sure', q: 'À quoi sert « Sûr de moi » ?', k: 'confiance sur erreur', a: "Si tu coches « sûr de moi » et que c'est un sans-faute, le QCM est espacé davantage. Si tu te trompes en étant sûr, il revient vite et il apparaît dans tes erreurs « sûr de toi » : ce sont les plus dangereuses le jour de l'examen." },
+  { id: 'exam', q: 'Comment fonctionne l\'examen blanc ?', k: 'examen blanc chrono simulation course', a: "L'examen blanc reprend la répartition par matière de la base (champ « exam »). Tu réponds sans voir les corrections, avec un chronomètre, et la note est donnée à la fin. Une course rapide est une version plus courte." },
+  { id: 'figures', q: 'Pourquoi certains QCM ne sont pas notés ?', k: 'figure image schema non note', a: "Un QCM qui s'appuie sur une figure n'est noté que si son image est présente sur l'appareil. Importe tes images dans Réglages > Images des QCM, en nommant chaque fichier comme l'identifiant attendu. Elles ne sont pas dans la sauvegarde JSON : garde ton dossier d'origine." },
+  { id: 'tf', q: 'Que sont les cartes Vrai/Faux ?', k: 'vrai faux eclair proposition carte', a: "Chaque proposition d'un QCM devient une carte : vrai ou faux, en glissant ou avec les touches. C'est rapide, idéal pour les trajets. Les propositions qui te piègent plusieurs fois forment tes pièges récurrents." },
+  { id: 'notes', q: 'Comment annoter un QCM ?', k: 'note page favori tuteur etiquette', a: "Sur un QCM corrigé, ouvre la zone de notes : page du cours, texte libre, favori, « à demander au tuteur » et étiquettes. Tout est retrouvable avec la recherche." },
+  { id: 'search', q: 'Comment retrouver un QCM ?', k: 'recherche texte mot enonce', a: "Utilise Rechercher dans les QCM (palette de commandes, Ctrl ou Cmd + K). La recherche porte sur l'énoncé, les propositions et tes notes." },
+  { id: 'coins', q: 'À quoi servent les pièces ?', k: 'pieces boutique theme acheter gagner', a: "Les pièces se gagnent en travaillant : XP, séries, examens, chapitres maîtrisés, badges et quêtes. Elles s'échangent dans la Boutique contre des thèmes, des accessoires pour Doudou et un fond personnalisé. Il n'y a ni hasard ni abonnement." },
+  { id: 'quests', q: 'Comment marchent les quêtes ?', k: 'quete mission jour semaine bonus', a: "Trois quêtes du jour et trois de la semaine, tirées au sort pour la date (les mêmes toute la journée). Une quête terminée rapporte ses pièces une seule fois, avec un bonus si tu finis les trois. Retrouve-les dans Stats > Récompenses." },
+  { id: 'doudou', q: 'Qui est Doudou ?', k: 'doudou compagnon coeur mascotte masquer', a: "Un petit cœur qui grandit avec ton niveau, porte tes accessoires et réagit à tes réponses. Touche-le pour qu'il parle, glisse-le où tu veux. Tu peux le masquer dans la Boutique, onglet Doudou." },
+  { id: 'readability', q: 'Changer la police ou la taille du texte', k: 'police taille dyslexie lisibilite interligne lecture', a: "Réglages > Lecture : Inter par défaut, ou Atkinson Hyperlegible, Lexend, Literata, OpenDyslexic. Tu peux aussi agrandir le texte et augmenter l'interligne." },
+  { id: 'focus', q: 'Qu\'est-ce que le mode focus ?', k: 'focus pomodoro minuteur pause concentration', a: "Un minuteur travail / pause (25 / 5 minutes par défaut). Lance-le depuis « Plus ». La barre reste en haut de l'écran, et une cloche douce annonce la fin." },
+  { id: 'backup', q: 'Comment sauvegarder ma progression ?', k: 'sauvegarde export import restaurer fusion appareil', a: "Réglages > Sauvegarde : exporte un fichier JSON. Pour passer sur un autre appareil, importe-le en mode Fusion (il ajoute sans rien supprimer). Les images et le thème actif restent propres à chaque appareil." },
+  { id: 'offline', q: 'L\'app marche-t-elle sans connexion ?', k: 'hors ligne offline installer ipad ecran accueil', a: "Oui. Ajoute-la à l'écran d'accueil (Partager > Sur l'écran d'accueil sur iPad). Tout est stocké sur l'appareil ; seul le mode groupe a besoin du réseau." },
+  { id: 'menu', q: 'Masquer des onglets du menu', k: 'menu onglet navigation plus masquer', a: "Réglages > Menu : masque Examen, Carnet ou Stats si tu ne t'en sers pas. Ils restent accessibles par « Plus » et par la palette de commandes." },
+  { id: 'group', q: 'Comment réviser en groupe ?', k: 'groupe course classement equipe', a: "Le mode groupe permet des courses d'examen à plusieurs et un classement. Il demande une connexion et un code de groupe donné par la personne qui l'a créé." },
+  { id: 'bug', q: 'J\'ai trouvé une erreur dans un QCM', k: 'signaler bug erreur corrige signalement', a: "Dans la correction, touche le drapeau pour signaler le QCM. Les signalements s'exportent depuis Réglages > Signalements, avec le journal des erreurs de l'app." },
+];
+// Classement : chaque mot de la recherche compte (titre pondéré 3, mots-clés 2, réponse 1). Renvoie les entrées pertinentes d'abord.
+export function search(query, faq = FAQ) {
+  const ws = norm(query).split(/\s+/).filter(w => w.length > 1);
+  if (!ws.length) return faq;
+  return faq.map(e => { const q = norm(e.q), k = norm(e.k), a = norm(e.a); let s = 0; for (const w of ws) { if (q.includes(w)) s += 3; if (k.includes(w)) s += 2; if (a.includes(w)) s += 1; } return { e, s }; }).filter(x => x.s).sort((x, y) => y.s - x.s).map(x => x.e);
+}
+let C = null;
+export const init = ctx => { C = ctx; };
+export function viewGuide(arg) {
+  const v = C.$('#view'), { esc } = C;
+  const draw = q => { const l = search(q); C.$('#faq').innerHTML = l.length ? l.map(e => `<details class="grp faq" ${arg === e.id ? 'open' : ''}><summary><b>${esc(e.q)}</b></summary><p class="pad2" style="margin:0">${esc(e.a)}</p></details>`).join('') : '<section class="grp"><div class="pad2 mut">Rien trouvé. Essaie un autre mot (chapitre, note, sauvegarde…).</div></section>'; };
+  v.innerHTML = `<div class="page"><h1>Guide</h1><p class="mut">Réponses rapides. Tout est recherchable.</p><input id="gq" class="inp" type="search" placeholder="Chercher : sauvegarde, figure, pièces…" aria-label="Chercher dans le guide" autocomplete="off"><div id="faq" style="display:grid;gap:10px;margin-top:14px"></div></div>`;
+  draw(''); C.$('#gq').oninput = e => draw(e.target.value);
+}

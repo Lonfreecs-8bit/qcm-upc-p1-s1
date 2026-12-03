@@ -18,6 +18,9 @@
     var p = JSON.parse(localStorage.getItem('qcm-upc-prefs') || '{}'), d = document.documentElement;
     if (p.theme === 'dark' || p.theme === 'light') d.dataset.theme = p.theme;
     d.dataset.accent = ['glace', 'bleu', 'violet', 'rose', 'vert', 'ambre', 'graphite'].indexOf(p.accent) >= 0 ? p.accent : 'glace';
+    if (['atkinson', 'lexend', 'literata', 'opendyslexic'].indexOf(p.font) >= 0) d.dataset.font = p.font;
+    if (p.fsize === 'l' || p.fsize === 'xl') d.dataset.fsize = p.fsize;
+    if (p.lh === 'roomy') d.dataset.lh = 'roomy';
     d.dataset.nav = ['auto', 'side', 'bottom'].indexOf(p.nav) >= 0 ? p.nav : 'auto';
     if (p.motion === 'full' || p.motion === 'reduced') d.dataset.motion = p.motion;
     var k = JSON.parse(localStorage.getItem('qcm-upc-skin') || 'null');

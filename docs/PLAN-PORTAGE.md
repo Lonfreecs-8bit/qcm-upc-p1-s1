@@ -345,3 +345,12 @@ Les features déjà présentes et cochées (1, 4, 17, 19, 21, 23, 26, 28, 31, 37
 | Toutes | Tests | 112 |
 
 Les phases 2 et 3 sont indépendantes l'une de l'autre et peuvent s'inverser si les images sont prioritaires.
+
+
+## Écarts constatés pendant la réalisation
+
+- **Images hors sauvegarde JSON** : volontaire (poids). Elles se réimportent depuis le dossier d'origine ; c'est écrit dans Réglages, le README et le guide.
+- **Mode groupe / serveur** : toujours indexé par le numéro de chapitre (`tut.ch`), le serveur n'étant pas dans ce dépôt. Limite connue : deux matières avec un même numéro y sont confondues.
+- **GIF en fond** : affichés tels quels par le navigateur (animés), sans décodeur dédié ; 6 Mo maximum.
+- **Doudou** : version compacte (humeur, accessoires, glisser-déposer) ; le « cerveau » de l'original est réduit à `moodFor` et aux répliques.
+- **Badges** : seuils d'examen proportionnels (70 % et 100 %) au lieu de 25 / 36 et 36 / 36.

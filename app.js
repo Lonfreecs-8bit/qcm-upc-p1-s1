@@ -24,6 +24,8 @@ import * as Cloud from './cloud.js';
 import * as Wallet from './wallet.js';
 import * as Shop from './shop.js';
 import * as Doudou from './doudou.js';
+import * as Guide from './guide.js';
+import * as Focus from './focus.js';
 import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGroupCard } from './group.js';
 
 const DEFAULT_EXAM = '2027-01-15';
@@ -41,9 +43,10 @@ const ACCENTS = [ // id, libellé, sombre, clair, texte sur sombre, texte sur cl
   ['vert', 'Vert', '#5FD9A0', '#12724A', '#04141C', '#FFFFFF'], ['ambre', 'Ambre', '#FFC15A', '#8A5600', '#04141C', '#FFFFFF'],
   ['graphite', 'Graphite', '#E7E9ED', '#14171C', '#04141C', '#FFFFFF'],
 ];
-const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'] };
-const DEF_PREFS = { theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on' };
-const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; return o; };
+const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a[0]), nav: ['auto', 'side', 'bottom'], motion: ['auto', 'full', 'reduced'], sound: ['on', 'off'], swipe: ['on', 'off'], font: ['inter', 'atkinson', 'lexend', 'literata', 'opendyslexic'], fsize: ['m', 'l', 'xl'], lh: ['normal', 'roomy'] };
+const HIDEABLE = ['exam', 'errors', 'stats'];
+const DEF_PREFS = { theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on', font: 'inter', fsize: 'm', lh: 'normal', menuHide: [] };
+const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; o.menuHide = p && Array.isArray(p.menuHide) ? p.menuHide.filter(x => HIDEABLE.includes(x)) : []; return o; };
 
 Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 const S = {
@@ -65,11 +68,17 @@ function applyPrefs() {
   const d = document.documentElement, p = S.prefs;
   const skin = d.dataset.skin; // un thème acheté impose son mode clair ou sombre
   if (!skin) { if (p.theme === 'auto') delete d.dataset.theme; else d.dataset.theme = p.theme; }
-  d.dataset.accent = p.accent; d.dataset.nav = p.nav;
+  d.dataset.accent = p.accent; d.dataset.nav = p.nav; d.dataset.font = p.font; d.dataset.fsize = p.fsize; d.dataset.lh = p.lh;
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
   M.setMotion(p.motion); FX.setSound(p.sound !== 'off');
   const light = p.theme === 'light' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
   const m = document.querySelector('meta[name=theme-color]'); if (m && !skin) m.content = light ? '#F6F7F9' : '#0D0F12';
+}
+async function setMenuHide(id, hide) {
+  const set = new Set(S.prefs.menuHide || []); hide ? set.add(id) : set.delete(id); S.prefs.menuHide = [...set];
+  try { localStorage.setItem('qcm-upc-prefs', JSON.stringify(S.prefs)); } catch (e) { /* ignoré */ }
+  try { await DB.kvSet('prefs', S.prefs); } catch (e) { console.error(e); }
+  renderNav(); route();
 }
 async function setPref(k, v) {
   if (!PREF_OPTS[k] || !PREF_OPTS[k].includes(v)) return;
@@ -205,8 +214,13 @@ async function load() {
 }
 
 /* ---------- navigation ---------- */
-const NAV = [['home', 'Accueil', 'home', '1', 'h'], ['train', 'Entraîner', 'train', '2', 't'], ['exam', 'Examen', 'exam', '3', 'e'], ['errors', 'Carnet', 'errors', '4', 'c'], ['stats', 'Stats', 'stats', '5', 's'], ['settings', 'Réglages', 'settings', '6', 'r']];
+const NAV_ALL = [['home', 'Accueil', 'home', '1', 'h'], ['train', 'Entraîner', 'train', '2', 't'], ['exam', 'Examen', 'exam', '3', 'e'], ['errors', 'Carnet', 'errors', '4', 'c'], ['stats', 'Stats', 'stats', '5', 's'], ['settings', 'Réglages', 'settings', '6', 'r']];
+const EXTRAS = [['shop', 'Boutique', 'tag', 'Thèmes, Doudou, fond d\'écran'], ['guide', 'Guide', 'help', 'Questions fréquentes'], ['tf', 'Vrai/Faux éclair', 'cards', 'Une proposition à la fois'], ['search', 'Rechercher', 'search', 'Dans les QCM et tes notes'], ['group', 'Groupe', 'trophy', 'Courses et classement']];
+let NAV = NAV_ALL;
+// Menu : les onglets masqués passent dans « Plus », qui garde toujours ses entrées accessibles.
+function buildNav() { const hide = S.prefs.menuHide || []; NAV = [...NAV_ALL.filter(n => !hide.includes(n[0])), ['more', 'Plus', 'more', String(NAV_ALL.length - hide.length + 1), 'p']]; }
 function renderNav() {
+  buildNav();
   $('#side').innerHTML = `<div class="brand"><span class="glyph">${ic('check', { size: 18, w: 2.6 })}</span><span>QCM</span></div>
     ${NAV.map(([id, label, icon, k]) => `<a class="nv spot brk" href="#/${id}" data-t="${id}"><span class="chip">${ic(icon)}</span><span class="lbl">${label}</span><kbd>${MOD} ${k}</kbd></a>`).join('')}
     <div class="side-sp"></div><div class="side-foot" id="sidefoot"></div>`;
@@ -223,11 +237,12 @@ const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split(
 function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, print: a => Print.viewPrint(a), shop: Shop.viewShop };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, print: a => Print.viewPrint(a), shop: Shop.viewShop, guide: Guide.viewGuide, more: viewMore };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view === 'tf' || view === 'search' ? 'train' : view === 'shop' ? 'settings' : view === 'print' ? 'errors' : view;
-  document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view === 'tf' || view === 'search' ? 'train' : view === 'shop' || view === 'guide' || view === 'group' ? 'more' : view === 'print' ? 'errors' : view;
+  const act = NAV.some(n => n[0] === active) ? active : 'more';
+  document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === act; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup();
   V[view](arg);
   window.scrollTo(0, 0);
@@ -598,6 +613,14 @@ async function saveNote(it, page) {
 }
 // XP gagnée hors QCM (cartes Vrai/Faux) : ajoutée à l'XP affichée, recalculée à chaque chargement depuis le store « tf ».
 function addXp(n) { S.xp += n; updateFoot(); }
+// Pastille sur l'icône de l'app installée : nombre de QCM à revoir aujourd'hui (0 : pastille retirée).
+function updateAppBadge() {
+  try {
+    if (!navigator.setAppBadge) return;
+    const n = S.items.length ? todayPlan(S.items, S.stats, examDays()).due.length : 0;
+    if (n > 0) navigator.setAppBadge(n); else navigator.clearAppBadge();
+  } catch (e) { /* non pris en charge : ignoré */ }
+}
 async function record(it, a, mode, ms, persist = true) {
   const f = fautes(a.picked, it.key), sc = scoreFromFautes(f), now = Date.now();
   a.fautes = f; a.score = sc; a.done = true; a.xp = 0; a.lvUp = 0;
@@ -629,7 +652,7 @@ async function advance() {
     persistSession(); reveal(true); updateFoot();
     if (a.lvUp) setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700);
     setTimeout(checkBadges, a.lvUp ? 900 : 700); setTimeout(checkQuests, 1200);
-    Doudou.react(a.score === 1 ? 'perfect' : a.score >= 0.7 ? 'ok' : 'wrong');
+    Doudou.react(a.score === 1 ? 'perfect' : a.score >= 0.7 ? 'ok' : 'wrong'); updateAppBadge();
     return;
   }
   if (s.mode === 'review') { S.session = s.back === 'result' ? s.parent : null; return go(s.back); }
@@ -748,6 +771,14 @@ function viewErrors() {
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { S.session = null; startReview(S.byId.get(b.dataset.id), { picked: [], conf: null }, false, 'errors'); });
 }
 
+/* ---------- PLUS ---------- */
+function viewMore() {
+  const hide = S.prefs.menuHide || [], hidden = NAV_ALL.filter(n => hide.includes(n[0])).map(n => [n[0], n[1], n[2], 'Masqué du menu']);
+  const items = [...hidden, ...EXTRAS, ['focus', Focus.running() ? 'Focus en cours' : 'Mode focus', 'timer', 'Minuteur 25 min de travail, 5 min de pause']];
+  $('#view').innerHTML = `<div class="page"><h1>Plus</h1><div class="morelist">${items.map(([id, l, i, d]) => `<a class="spot brk" href="#/${id}" data-more="${id}"><span class="chip">${ic(i)}</span><span><b>${esc(l)}</b><br><small class="mut">${esc(d)}</small></span></a>`).join('')}</div></div>`;
+  const f = $('[data-more="focus"]'); if (f) f.onclick = e => { e.preventDefault(); if (Focus.running()) Focus.stop(); else Focus.start('work'); toast(Focus.running() ? 'Focus lancé : 25 minutes.' : 'Focus arrêté.'); };
+}
+
 /* ---------- RÉGLAGES ---------- */
 function viewSettings() {
   const v = $('#view'), n = scorables().length, P = S.prefs;
@@ -760,6 +791,13 @@ function viewSettings() {
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div>
       <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>
+    <section class="grp"><div class="ghead"><span>Lecture</span><span>propre à cet appareil</span></div>
+      <div class="setrow"><span class="lb">Police</span><p class="desc">Atkinson et Lexend sont conçues pour la lisibilité, OpenDyslexic pour la dyslexie.</p>${seg('pf', [['inter', 'Inter'], ['atkinson', 'Atkinson'], ['lexend', 'Lexend'], ['literata', 'Literata'], ['opendyslexic', 'OpenDyslexic']], P.font, '', 'Police')}<p class="fontprev">Une proposition fausse cochée compte comme une faute : 0,7 point pour une faute, 0,1 pour deux.</p></div>
+      <div class="setrow"><span class="lb">Taille du texte</span>${seg('pz', [['m', 'Normale'], ['l', 'Grande'], ['xl', 'Très grande']], P.fsize, '', 'Taille')}</div>
+      <div class="setrow"><span class="lb">Interligne</span>${seg('pl', [['normal', 'Normal'], ['roomy', 'Aéré']], P.lh, '', 'Interligne')}</div></section>
+    <section class="grp"><div class="ghead"><span>Menu</span><span>propre à cet appareil</span></div>
+      ${HIDEABLE.map(id => { const n = NAV_ALL.find(x => x[0] === id); return `<div class="setrow"><span class="lb">${esc(n[1])}</span>${seg('pm-' + id, [['on', 'Affiché'], ['off', 'Dans « Plus »']], (P.menuHide || []).includes(id) ? 'off' : 'on', '', n[1])}</div>`; }).join('')}
+      <p class="desc" style="padding:0 18px 14px">Les onglets masqués restent accessibles par « Plus » et par la palette (${MOD} K).</p></section>
     <section class="grp"><div class="setrow"><span class="lb">Rétention visée</span><p class="desc">Un QCM revient quand tu as environ cette chance de t'en souvenir. Plus c'est haut, plus tu révises souvent. 90 % convient à la plupart des cas.</p>${seg('pr', [['0.8', '80 %'], ['0.85', '85 %'], ['0.9', '90 %'], ['0.95', '95 %']], String(S.settings.retention || 0.9), '', 'Rétention visée')}</div></section>
     <section class="grp"><div class="setrow"><label class="lb" for="ed">Date de l'examen</label><p class="desc">Les révisions sont plafonnées pour que tout soit revu avant cette date.</p><input type="date" id="ed" value="${esc(S.settings.examDate)}"></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Base de QCM</span><p class="desc num">${S.items.length} QCM chargés, ${n} notés, ${imgCount()} à figure sans image, ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé (non notés).</p>
@@ -772,6 +810,8 @@ function viewSettings() {
     <h2>Signalements</h2>${Reports.settingsHTML()}
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes de page, historique des sessions). La base de QCM et les réglages sont conservés.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
     <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 4</p></div>`;
+  bindSeg($('#pf'), x => setPref('font', x)); bindSeg($('#pz'), x => setPref('fsize', x)); bindSeg($('#pl'), x => setPref('lh', x));
+  HIDEABLE.forEach(id => bindSeg($('#pm-' + id), x => setMenuHide(id, x === 'off')));
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const sw = v.querySelector('.swatches');
   sw.addEventListener('click', e => { const b = e.target.closest('.swa'); if (!b) return; sw.querySelectorAll('.swa').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('accent', b.dataset.v); });
@@ -907,6 +947,9 @@ function commands() {
   [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']].forEach(([v, l]) => c.push({ label: `Animations : ${l}`, icon: 'settings', words: 'mouvement', run: () => { setPref('motion', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['on', 'activé'], ['off', 'désactivé']].forEach(([v, l]) => c.push({ label: `Glisser entre les écrans : ${l}`, icon: 'settings', words: 'swipe balayer tactile navigation doigt', run: () => { setPref('swipe', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['on', 'activés'], ['off', 'désactivés']].forEach(([v, l]) => c.push({ label: `Sons ${l}`, icon: 'settings', words: 'son audio bruit', run: () => { setPref('sound', v); if (currentRoute() === 'settings') viewSettings(); } }));
+  c.push({ label: Focus.running() ? 'Arrêter le focus' : 'Lancer un focus de 25 minutes', icon: 'timer', words: 'pomodoro minuteur concentration pause', run: () => { if (Focus.running()) Focus.stop(); else Focus.start('work'); } });
+  c.push({ label: 'Guide et questions fréquentes', icon: 'help', words: 'aide faq comment notice', run: () => go('guide') });
+  c.push({ label: 'Plus (autres écrans)', icon: 'more', words: 'menu autres', run: () => go('more') });
   c.push({ label: 'Boutique (thèmes, Doudou)', icon: 'tag', words: 'pieces boutique theme acheter doudou fond', run: () => go('shop') });
   c.push({ label: 'Quêtes du jour', icon: 'target', words: 'quetes missions pieces', run: () => go('stats/rewards') });
   if (has) { c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'recherche texte mot enonce proposition', run: () => go('search') }); c.push({ label: 'Vrai/Faux éclair', icon: 'cards', words: 'cartes proposition eclair', run: () => go('tf') }); c.push({ label: 'Voir mes pièges récurrents', icon: 'errors', words: 'pieges erreurs propositions', run: () => { S.cTab = 'traps'; go('errors'); } }); }
@@ -916,9 +959,9 @@ function commands() {
   return c;
 }
 const SHORTCUTS = () => [
-  { group: 'Partout', rows: [{ label: 'Ouvrir la palette', keys: [MOD, 'K'] }, { label: 'Afficher cette aide', keys: ['?'] }, { label: 'Écran précédent ou suivant (tactile)', keys: ['Glisser ← →'] }, { label: 'Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages', keys: [MOD, '1 à 7'] }, { label: 'Aller à un écran (alternative)', keys: ['G', 'puis H T E C S G R'] }] },
+  { group: 'Partout', rows: [{ label: 'Ouvrir la palette', keys: [MOD, 'K'] }, { label: 'Afficher cette aide', keys: ['?'] }, { label: 'Écran précédent ou suivant (tactile)', keys: ['Glisser ← →'] }, { label: 'Les onglets du menu, dans l\'ordre (le dernier : Plus)', keys: [MOD, '1 à 7'] }, { label: 'Aller à un écran (alternative)', keys: ['G', 'puis H T E C S G R'] }] },
   { group: 'Accueil', rows: [{ label: 'Lancer la séance', keys: ['↵'] }, { label: 'Lancer la séance (alternative)', keys: ['S'] }, { label: 'Entraînement', keys: ['T'] }, { label: 'Examen blanc', keys: ['E'] }] },
-  { group: 'Question', rows: [{ label: 'Cocher une proposition', keys: ['A', 'B', 'C', 'D', 'E'] }, { label: 'Certitude : doute, moyen, sûr', keys: ['1', '2', '3'] }, { label: 'Valider, puis question suivante', keys: ['↵'] }, { label: 'Question précédente ou suivante (examen)', keys: ['←', '→'] }, { label: 'Ma page TutAnat (après correction)', keys: ['P'] }, { label: 'Quitter', keys: ['Échap'] }] },
+  { group: 'Question', rows: [{ label: 'Cocher une proposition', keys: ['A', 'B', 'C', 'D', 'E'] }, { label: 'Certitude : doute, moyen, sûr', keys: ['1', '2', '3'] }, { label: 'Valider, puis question suivante', keys: ['↵'] }, { label: 'Question précédente ou suivante (examen)', keys: ['←', '→'] }, { label: 'Ma page de cours (après correction)', keys: ['P'] }, { label: 'Quitter', keys: ['Échap'] }] },
   { group: 'Palette', rows: [{ label: 'Naviguer, exécuter, fermer', keys: ['↑', '↓', '↵', 'Échap'] }] },
 ];
 const ov = initOverlay({ getCommands: commands, getShortcuts: SHORTCUTS });
@@ -964,7 +1007,7 @@ document.addEventListener('keydown', e => {
   const t = e.target, typing = t && (/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable);
   const mod = e.metaKey || e.ctrlKey, key = e.key || '';
   if (mod && !e.altKey && key.toLowerCase() === 'k') { e.preventDefault(); ov.openPalette(); return; }
-  if (mod && !e.altKey && /^[1-6]$/.test(key)) { e.preventDefault(); go(NAV[+key - 1][0]); return; }
+  if (mod && !e.altKey && /^[1-7]$/.test(key) && NAV[+key - 1]) { e.preventDefault(); go(NAV[+key - 1][0]); return; }
   if (!typing && !mod && Learn.tfKey(e)) return;
   if (typing || mod || e.altKey || e.repeat) return;
   const r = currentRoute();
@@ -999,6 +1042,8 @@ window.addEventListener('hashchange', route);
   Wallet.init({ S, DB, esc, badges: badgesNow, mastery });
   Shop.init({ S, DB, $, esc, ic, toast, seg, bindSeg, FX, badges: badgesNow, applyPrefs, updateFoot });
   Doudou.init({ level, streak: () => streak(S.days), examDays, currentRoute });
+  Guide.init({ $, esc });
+  Focus.init({ DB, onDone: (type, n) => { FX.chime(type === 'work' ? 'level' : 'partial'); toast(type === 'work' ? `Session ${n} terminée. Prends une pause.` : 'Pause terminée : on reprend ?'); Doudou.react(type === 'work' ? 'level' : 'greet'); } });
   Images.init({ S, DB, esc, ic, toast });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '2', storageMode: DB.storageMode, qctx, onChange: () => { if (currentRoute() === 'settings') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();
@@ -1012,7 +1057,7 @@ window.addEventListener('hashchange', route);
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery(), coins: Wallet.coins(), questsHTML: () => Wallet.questsView() }), medal, reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   Learn.warmIndex();
-  Doudou.sanitize(Wallet.owns); Shop.restore(); Doudou.mount(); checkQuests();
+  Doudou.sanitize(Wallet.owns); Shop.restore(); Doudou.mount(); checkQuests(); Focus.load(); updateAppBadge();
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
   document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (!document.hidden) Cloud.scheduleSync(800); });

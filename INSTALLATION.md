@@ -54,6 +54,10 @@ Il faut avoir reçu le fichier **`qcm-base-upc.json`** (par AirDrop, mail, messa
 
 La base contient les matières UPC : HEA, Biologie cellulaire, ICM, Santé publique, Chimie, Biochimie, Biophysique.
 
+### Images des QCM (facultatif)
+
+Si tu as reçu un dossier d'images : **Réglages > Images des QCM > Importer des images**, sélectionner tous les fichiers. Les noms doivent correspondre aux identifiants de la base (`hea-fig3.png`). Les QCM concernés sont alors notés. Les images restent sur l'appareil et ne sont pas dans la sauvegarde JSON.
+
 ## Vérifier le mode hors-ligne
 
 1. Après l'import, ouvrir l'app **une fois avec internet** et attendre quelques secondes (le cache se remplit).
@@ -63,7 +67,7 @@ La base contient les matières UPC : HEA, Biologie cellulaire, ICM, Santé publi
 ## Utilisation en bref
 
 - Barème UPC : 0 faute = **1** point, 1 faute = **0,7**, 2 fautes = **0,1**, 3 fautes ou plus = **0**.
-- Les QCM sur figure ou sans corrigé sont chargés mais **exclus de la notation**.
+- Les QCM sans corrigé sont chargés mais **exclus de la notation** ; ceux sur figure le sont tant que leur image n'est pas importée.
 
 ## Sauvegarder sa progression (à faire régulièrement)
 
@@ -72,6 +76,7 @@ Les données vivent uniquement sur l'appareil. **Supprimer l'icône, vider les d
 - **Réglages > Exporter tout (progression, historique, base)** crée un fichier de sauvegarde ; l'enregistrer dans Fichiers ou iCloud Drive, ou se l'envoyer par mail.
 - Version légère : **Exporter la progression seule (léger)**.
 - Pour restaurer : **Réglages > Importer une sauvegarde**.
+- La sauvegarde contient aussi achats et quêtes terminées. Restent propres à l'appareil : images, thème actif, fond personnalisé, Doudou, police, menu.
 
 ## Mettre à jour l'app
 
