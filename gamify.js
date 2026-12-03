@@ -1,6 +1,7 @@
 // Récompenses : XP, niveaux, maîtrise par chapitre et badges. Fonctions pures, tout se recalcule à partir des réponses.
 // Le serveur du mode en ligne applique exactement la même formule d'XP (voir qcm_group_stats dans supabase/schema.sql).
 import { bestStreak } from './analytics.js';
+import { chKey } from './select.js';
 
 // XP d'une réponse : 10 × la note, + 5 pour un QCM parfait. 1 → 15, 0,7 → 7, 0,1 → 1, 0 → 0.
 export const xpFor = score => (typeof score === 'number' ? Math.round(score * 10) + (score === 1 ? 5 : 0) : 0);
@@ -39,7 +40,7 @@ export function mastery(items, stats, scorable) {
   const ch = {}, blk = {};
   for (const it of items) {
     if (!scorable(it)) continue;
-    const s = stats.get(it.id), c = it.tut && it.tut.ch;
+    const s = stats.get(it.id), c = chKey(it);
     const targets = [blk[it.blk] ||= mk()];
     if (c) { const o = (ch[c] ||= mk()); o.blks[it.blk] = (o.blks[it.blk] || 0) + 1; targets.push(o); }
     for (const o of targets) { o.total++; if (s) { o.seen++; o.sum += s.last; } }

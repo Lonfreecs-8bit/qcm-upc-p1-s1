@@ -1,6 +1,18 @@
 // Construction des séances (fonctions pures, testables).
 export const EXAM_BLOCKS = { hea: 8, biocell: 7, icm: 5, santepub: 4, chimie: 4, biochimie: 4, biophysique: 4 }; // = 36 (remplacé par le champ "exam" de la base importée)
 
+// Chapitres. Un numéro de chapitre peut se répéter d'une matière à l'autre (Ch3 de HEA, Ch3 de Biocell) :
+// quand la base déclare la matière de ses chapitres, la clé d'un chapitre est « matière:numéro », sinon son seul numéro (ancienne base).
+// it.chk est calculé au chargement (annotateItems) ; chKey sert partout à la place de it.tut.ch.
+export const chKey = it => (it.chk != null ? it.chk : it.tut && it.tut.ch != null && it.tut.ch !== '' ? String(it.tut.ch) : null);
+export const perBlkChapters = chapters => (chapters || []).some(c => c && c.blk);
+export const normChapters = (chapters = []) => { const per = perBlkChapters(chapters); return chapters.map(c => ({ ...c, k: per && c.blk ? `${c.blk}:${c.n}` : String(c.n) })); };
+export function annotateItems(items, chapters) {
+  const per = perBlkChapters(chapters);
+  for (const it of items) { const c = it.tut && it.tut.ch; it.chk = c != null && c !== '' ? (per && it.blk ? `${it.blk}:${c}` : String(c)) : null; }
+  return items;
+}
+
 export const scorable = it => Array.isArray(it.key) && !(it.flags || []).includes('image'); // les QCM sur schéma sont exclus (images absentes de la base)
 
 // stats : Map id -> { n, last, lastTs, box, due }
@@ -54,13 +66,13 @@ export function scaleBlocks(blocks = EXAM_BLOCKS, n = 10) {
 export const pickQuick = (items, stats, n = 10, rnd = Math.random, blocks = EXAM_BLOCKS) => pickExam(items, stats, rnd, scaleBlocks(blocks, n));
 
 // f.blk / f.ch : 'all' ou 0 (tout), une valeur, ou un tableau de valeurs (vide = tout).
-const asSet = (v, none) => (Array.isArray(v) ? (v.length ? new Set(v) : null) : v && v !== none ? new Set([v]) : null);
+const asSet = (v, none) => (Array.isArray(v) ? (v.length ? new Set(v.map(String)) : null) : v && v !== none ? new Set([String(v)]) : null);
 export function filterItems(items, f, stats) {
   const blks = asSet(f.blk, 'all'), chs = asSet(f.ch, 0);
   return items.filter(it => {
     if (!scorable(it)) return false;
     if (blks && !blks.has(it.blk)) return false;
-    if (chs && (!it.tut || !chs.has(it.tut.ch))) return false;
+    if (chs && !chs.has(chKey(it))) return false;
     if (f.src && f.src !== 'all' && it.src !== f.src) return false;
     if (f.unseen && stats.has(it.id)) return false;
     if (f.weak) { const s = stats.get(it.id); if (!s || s.last >= 1) return false; }

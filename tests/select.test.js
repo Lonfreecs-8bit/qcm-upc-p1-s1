@@ -43,7 +43,7 @@ test('recommandations', () => {
   const r = recommend(pool, stats, [{ n: 23, name: 'Hanche' }], { hea: 'HEA', icm: 'ICM' });
   const by = Object.fromEntries(r.map(x => [x.id, x]));
   assert.equal(by.sure.list.length, 4);
-  assert.equal(by.weak.ch, 23); assert.match(by.weak.title, /Hanche/);
+  assert.equal(by.weak.ch, '23'); assert.match(by.weak.title, /Hanche/);
   assert.equal(by.new.blk, 'icm');
   assert.equal(by.express.list.length, 10);
   assert.ok(r.length <= 4);

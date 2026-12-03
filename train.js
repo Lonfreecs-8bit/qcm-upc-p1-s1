@@ -10,14 +10,14 @@ const norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLow
 const F = () => {
   const f = C.S.filters;
   if (!Array.isArray(f.blks)) f.blks = f.blk && f.blk !== 'all' ? [f.blk] : [];
-  if (!Array.isArray(f.chs)) f.chs = f.ch ? [+f.ch] : [];
+  f.chs = Array.isArray(f.chs) ? f.chs.map(String) : f.ch ? [String(f.ch)] : [];
   f.src ||= 'all'; f.pick ||= f.unseen ? 'unseen' : f.weak ? 'weak' : 'all'; f.tab ||= 'blk'; f.q ||= '';
   if (f.n == null) f.n = 20;
   return f;
 };
 // Les chapitres choisis priment : les blocs servent alors seulement à restreindre la liste des chapitres.
 const toFilter = f => ({ blk: f.chs.length ? [] : f.blks, ch: f.chs, src: f.src, unseen: f.pick === 'unseen', weak: f.pick === 'weak' });
-const chName = n => { const c = C.S.chapters.find(x => x.n === n); return `Ch${n}${c ? ', ' + c.name : ''}`; };
+const chName = k => { const c = C.S.chapters.find(x => x.k === k); return c ? `Ch${c.n}, ${c.name}` : `Ch${k}`; };
 const blkName = b => C.S.blocks[b] || b;
 function scopeText(f) {
   const { plural } = C;
@@ -75,10 +75,13 @@ function libRows(f) {
   if (f.tab === 'blk') {
     return Object.entries(S.blocks).filter(([b]) => m.blk[b]).map(([b, l]) => ({ k: b, name: l, ...m.blk[b], on: f.blks.includes(b) })).filter(r => match(r.name, r.k));
   }
-  return S.chapters.filter(c => m.ch[c.n] && (!f.blks.length || f.blks.includes(m.ch[c.n].blk)))
-    .map(c => ({ k: c.n, name: `Ch${c.n}, ${c.name}`, sub: blkName(m.ch[c.n].blk), ...m.ch[c.n], on: f.chs.includes(c.n) }))
-    .filter(r => match(r.name, String(r.k), r.sub));
+  return S.chapters.filter(c => m.ch[c.k] && (!f.blks.length || f.blks.includes(m.ch[c.k].blk)))
+    .map(c => ({ k: c.k, name: `Ch${c.n}, ${c.name}`, sub: blkName(m.ch[c.k].blk), ...m.ch[c.k], on: f.chs.includes(c.k) }))
+    .filter(r => match(r.name, String(r.k), r.sub, blkName(m.ch[r.k].blk)))
+    .sort((a, b) => bi(a.blk) - bi(b.blk) || chN(a.k) - chN(b.k));
 }
+const bi = b => { const i = Object.keys(C.S.blocks).indexOf(b); return i < 0 ? 1e9 : i; };
+const chN = k => { const c = C.S.chapters.find(x => x.k === k); return c ? c.n : 1e9; };
 function libCard(r) {
   const { esc, colorFor, colVar } = C, p = r.total ? r.seen / r.total : 0, c = r.avg == null ? 'var(--dim)' : colVar(colorFor(r.avg));
   return `<button type="button" class="lib-it spot" role="checkbox" aria-checked="${r.on}" data-k="${esc(r.k)}">
@@ -96,7 +99,8 @@ function viewPick() {
     <div class="trbar"><span class="grow num" id="lsum"></span><button type="button" class="btn big" id="lclr">Tout effacer</button><button type="button" class="btn pri big brk" id="go">Continuer<kbd>↵</kbd></button></div></div>`;
   const draw = () => {
     const rows = libRows(f);
-    $('#lib').innerHTML = rows.map(libCard).join('') || `<p class="mut" style="padding:8px 4px">Rien ne correspond à « ${esc(f.q)} ».</p>`;
+    let lastB = null; const grouped = f.tab === 'ch' && new Set(rows.map(r => r.blk)).size > 1;
+    $('#lib').innerHTML = rows.map(r => { const h = grouped && r.blk !== lastB ? `<h3 class="libgrp">${esc(blkName(r.blk))}</h3>` : ''; lastB = r.blk; return h + libCard(r); }).join('') || `<p class="mut" style="padding:8px 4px">Rien ne correspond à « ${esc(f.q)} ».</p>`;
     $('#lfil').innerHTML = f.tab === 'ch' && f.blks.length ? `<span class="mut">Chapitres de : ${f.blks.map(b => `<b>${esc(blkName(b))}</b>`).join(', ')}</span> <button type="button" class="linkbtn" id="lall">Voir tous les chapitres</button>` : '';
     const la = $('#lall'); if (la) la.onclick = () => { f.blks = []; draw(); };
     const n = filterItems(C.S.items, toFilter({ ...f, pick: 'all', src: 'all' }), C.S.stats).length;
@@ -106,7 +110,7 @@ function viewPick() {
   };
   $('#lib').onclick = e => {
     const b = e.target.closest('.lib-it'); if (!b) return;
-    const arr = f.tab === 'blk' ? f.blks : f.chs, k = f.tab === 'blk' ? b.dataset.k : +b.dataset.k, i = arr.indexOf(k);
+    const arr = f.tab === 'blk' ? f.blks : f.chs, k = b.dataset.k, i = arr.indexOf(k);
     if (i >= 0) arr.splice(i, 1); else arr.push(k);
     if (f.tab === 'blk') { const m = C.mastery(); f.chs = f.chs.filter(c => !f.blks.length || (m.ch[c] && f.blks.includes(m.ch[c].blk))); }
     draw();

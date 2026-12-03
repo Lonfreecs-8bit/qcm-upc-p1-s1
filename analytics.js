@@ -1,5 +1,6 @@
 // Statistiques détaillées calculées à partir de l'historique des réponses (fonctions pures, sans accès au stockage).
 import { next as nextState } from './scheduler.js';
+import { chKey } from './select.js';
 
 // Numéro de jour (entier) du jour local de l'instant t : insensible aux changements d'heure.
 export const dnum = t => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5; };
@@ -33,7 +34,7 @@ export function computeStats(attempts, byId, { period = 0, mode = 'all', now = D
     const it = byId.get(a.itemId);
     if (it) {
       add(blk[it.blk] ||= acc(), a);
-      const c = it.tut && it.tut.ch; if (c) add(ch[c] ||= acc(), a);
+      const c = chKey(it); if (c) add(ch[c] ||= acc(), a);
     }
     add(conf[a.conf && conf[a.conf] ? a.conf : 'none'], a);
     (byMode[a.mode] ||= acc()); add(byMode[a.mode], a);

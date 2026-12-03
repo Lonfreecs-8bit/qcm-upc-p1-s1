@@ -5,7 +5,7 @@ import { validateBase, parseCorrections } from './validate.js';
 import { buildBackup, validateBackup, describeBackup, planImport } from './backup.js';
 import { replayState, toCSV } from './analytics.js';
 import { initHistory, viewStats } from './history.js';
-import { pickExam, pickQuick, todayPlan, buildDaily, scorable, examTotal, EXAM_BLOCKS } from './select.js';
+import { pickExam, pickQuick, todayPlan, buildDaily, scorable, examTotal, EXAM_BLOCKS, chKey, normChapters, annotateItems } from './select.js';
 import { ic, flame, medal } from './icons.js';
 import { xpFor, totalXp, levelFor, mastery as masteryOf, badgeCtx, evalBadges } from './gamify.js';
 import { bestStreak } from './analytics.js';
@@ -159,7 +159,10 @@ async function load() {
   S.raceWins = (await DB.kvGet('raceWins')) || [];
   MASTERY = null;
   const meta = await DB.kvGet('meta');
-  if (meta) { S.blocks = meta.blocks || {}; S.chapters = meta.chapters || []; S.examBlocks = meta.exam || EXAM_BLOCKS; }
+  if (meta) { S.blocks = meta.blocks || {}; S.chapters = normChapters(meta.chapters || []); S.examBlocks = meta.exam || EXAM_BLOCKS; }
+  annotateItems(S.items, S.chapters);
+  // anciens filtres (numéros de chapitre) : on ne garde que les clés qui existent encore
+  S.filters.chs = (S.filters.chs || []).map(String).filter(k => S.chapters.some(c => c.k === k));
   S.sessions = await DB.sessAll();
   const saved = await DB.kvGet('examSession');
   S.pending = saved && saved.endAt ? saved : null;
@@ -638,6 +641,9 @@ function viewResult() {
   const byB = {};
   done.forEach(x => { const o = (byB[x.it.blk] ||= { sum: 0, n: 0 }); o.sum += x.a.score; o.n++; });
   const wrong = done.filter(x => x.a.score < 1);
+  const byC = {};
+  done.forEach(x => { const k = chKey(x.it); if (k) { const o = (byC[k] ||= { sum: 0, n: 0 }); o.sum += x.a.score; o.n++; } });
+  const chRows = Object.entries(byC).map(([k, o]) => { const c = S.chapters.find(y => y.k === k); return { k, ...o, name: c ? `Ch${c.n}, ${c.name}` : `Ch${k}` }; }).sort((a, b) => a.sum / a.n - b.sum / b.n || b.n - a.n);
   const mins = s.mode === 'exam' && (s.mins != null || S.lastExam) ? (s.mins != null ? s.mins : S.lastExam.mins) : null;
   v.innerHTML = `<div class="page wide fit"><div class="fit-head"><h1>${s.mode === 'exam' ? "Résultat de l'examen" : 'Bilan'}</h1></div>
     <div class="fill resgrid"><div class="hcol">
@@ -647,6 +653,7 @@ function viewResult() {
       ${s.race ? '<section class="grp" id="racerank"><div class="ghead"><span>Course</span></div></section>' : ''}
       <section class="grp"><div class="ghead"><span>Par bloc</span></div><div class="gauges">${Object.entries(byB).map(([b, o]) => { const p = o.sum / o.n, c = colorFor(p);
         return `<div class="gauge" title="${esc(S.blocks[b] || b)} : ${fmt(o.sum)} / ${o.n}"><span class="ring" style="--p:${p};--c:${colVar(c)}"><span class="num">${Math.round(p * 100)}</span></span><small>${esc(S.blocks[b] || b)}</small></div>`; }).join('')}</div></section>
+      ${chRows.length ? `<section class="grp"><div class="ghead"><span>Chapitres couverts</span><span class="num">${chRows.length}</span></div><div class="tbl scroll-in" style="max-height:30vh">${chRows.map(o => { const p = o.sum / o.n; return `<div class="tr"><span><i class="dot" style="background:${colVar(colorFor(p))}"></i><b>${esc(o.name)}</b></span><span class="r num">${fmt(o.sum)} / ${o.n}</span></div>`; }).join('')}</div></section>` : ''}
     </div><div class="hcol"><section class="grp grow-card"><div class="ghead"><span>Questions</span><span class="num">${done.length}</span></div><div class="scroll-in qlist">${done.map(x => `<button type="button" class="item" data-k="${x.k}"><div class="row between"><span>${x.k + 1}. ${esc(x.it.q.slice(0, 70))}…</span><span class="badge ${x.a.score === 1 ? 'ok' : x.a.score === 0 ? 'ko' : 'wa'}">${fmt(x.a.score)}</span></div><small>${esc(tutLabel(x.it))}</small></button>`).join('')}</div></section></div></div>
     <div class="trbar"><span class="grow"></span><button type="button" class="btn big" id="home">${s.fromHistory ? 'Historique' : 'Accueil'}</button><button type="button" class="btn pri big brk" id="again">${wrong.length ? 'Refaire mes erreurs' : 'Rejouer'}<kbd>↵</kbd></button></div></div>`;
   if (s.mode === 'exam' || done.length) M.countTo($('#tot'), sum, { fmtFn: x => fmt(x) });
@@ -671,17 +678,22 @@ function viewErrors() {
   let errs = S.items.filter(it => { const s = S.stats.get(it.id); return s && s.last < 1; });
   const all = errs.length;
   if (S.sureOnly) errs = errs.filter(it => S.stats.get(it.id).lastConf === 'sure');
-  const groups = {};
-  errs.forEach(it => { const g = it.tut && it.tut.ch ? 'Ch' + String(it.tut.ch).padStart(2, '0') + ', ' + it.tut.name : (it.tut ? it.tut.name : 'Non classé'); (groups[g] ||= []).push(it); });
+  // Matière puis chapitre (clé unique chKey : deux chapitres de même numéro dans deux matières restent séparés).
+  const bOrder = Object.keys(S.blocks), byB = {};
+  errs.forEach(it => { const b = it.blk || '', k = chKey(it) || '_'; ((byB[b] ||= {})[k] ||= []).push(it); });
+  const chTitle = (b, k) => { const c = S.chapters.find(x => x.k === k); if (c) return `Ch${String(c.n).padStart(2, '0')}, ${c.name}`; const it = (byB[b][k] || [])[0]; return k === '_' ? 'Non classé' : it && it.tut && it.tut.name ? `Ch${it.tut.ch}, ${it.tut.name}` : `Ch${k}`; };
+  const chNum = (b, k) => { const c = S.chapters.find(x => x.k === k); return c ? c.n : k === '_' ? 1e9 : parseInt(String(k).split(':').pop(), 10) || 1e9; };
+  const bKeys = Object.keys(byB).sort((a, b) => (bOrder.indexOf(a) < 0 ? 1e9 : bOrder.indexOf(a)) - (bOrder.indexOf(b) < 0 ? 1e9 : bOrder.indexOf(b)) || a.localeCompare(b));
   v.innerHTML = `<div class="page"><h1>Carnet d'erreurs</h1><p class="sub num">${all} erreur${plural(all, '', 's')} en cours</p>
     <div class="row wrap" style="margin:18px 0 4px"><button type="button" class="btn brk" id="fs" aria-pressed="${S.sureOnly}" style="${S.sureOnly ? 'border-color:var(--acc);color:var(--acc)' : ''}">Sûr de moi</button>
       <span class="grow"></span><button type="button" class="btn pri brk" id="rev" ${errs.length ? '' : 'disabled'}>Réviser (${errs.length})</button></div>
     ${!errs.length ? '<section class="grp"><div class="pad2"><p class="mut">Rien à revoir pour le moment. Les QCM ratés apparaîtront ici avec leur matière et leur source.</p></div></section>' : ''}
-    ${Object.keys(groups).sort().map(g => `<h2>${esc(g)}</h2><div>${groups[g].map(it => {
+    ${bKeys.map(b => `<h2>${esc(S.blocks[b] || 'Matière non identifiée')}</h2>${Object.keys(byB[b]).sort((x, y) => chNum(b, x) - chNum(b, y)).map(k => `<div class="row between" style="margin:10px 0 4px"><b>${esc(chTitle(b, k))}</b>${k !== '_' ? `<button type="button" class="linkbtn trch" data-ch="${esc(k)}">S'entraîner sur ce chapitre</button>` : ''}</div><div>${byB[b][k].map(it => {
       const st = S.stats.get(it.id), nt = S.notes.get(it.id);
       return `<button type="button" class="item spot" data-id="${esc(it.id)}"><div class="row between"><span>${esc(it.q.slice(0, 80))}…</span><span class="badge ${st.last === 0 ? 'ko' : 'wa'}">${fmt(st.last)}</span></div>
         <small>${esc(examName(it))}, Q${esc(it.n)}, ${esc(tutLabel(it))}${nt && nt.page ? ' · <b>ma page : ' + esc(nt.page) + '</b>' : ''}${st.lastConf === 'sure' ? ' · <b style="color:var(--ko)">sûr de toi</b>' : ''}</small></button>`;
-    }).join('')}</div>`).join('')}</div>`;
+    }).join('')}</div>`).join('')}`).join('')}</div>`;
+  v.querySelectorAll('.trch').forEach(b => b.onclick = () => { Object.assign(S.filters, { chs: [b.dataset.ch], blks: [], q: '', pick: 'weak' }); go('train/opts'); });
   $('#fs').onclick = () => { S.sureOnly = !S.sureOnly; viewErrors(); };
   $('#rev').onclick = () => startSession('errors', errs.slice().sort(() => Math.random() - .5), 'errors');
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { S.session = null; startReview(S.byId.get(b.dataset.id), { picked: [], conf: null }, false, 'errors'); });
@@ -735,6 +747,7 @@ async function previewBase(file) {
   const sc = r.items.filter(scorable).length, dup = r.items.filter(i => S.byId.has(i.id)).length;
   const html = `<div class="grp" id="pv"><div class="pad2"><h3>Aperçu avant import</h3>
     <p class="num">${r.items.length} QCM valides, ${sc} avec corrigé, ${dup} déjà présent${plural(dup, '', 's')} (mis à jour).</p>
+    ${(r.warnings || []).length ? `<div class="alert"><b>${r.warnings.length} avertissement${plural(r.warnings.length, '', 's')}</b><br>${r.warnings.slice(0, 6).map(esc).join('<br>')}</div>` : ''}
     ${r.errors.length ? `<div class="alert"><b>${r.errors.length} problème${plural(r.errors.length, '', 's')}</b><br>${r.errors.slice(0, 6).map(esc).join('<br>')}${r.errors.length > 6 ? '<br>…' : ''}</div>` : ''}
     <button type="button" class="btn pri big block brk" id="doimp" ${r.items.length ? '' : 'disabled'}>Importer ${r.items.length} QCM</button></div></div>`;
   if ($('#pv')) $('#pv').remove();
@@ -917,7 +930,7 @@ window.addEventListener('hashchange', route);
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
-    trainChapter: ch => { Object.assign(S.filters, { chs: [ch], blks: [], q: '' }); go('train/opts'); },
+    trainChapter: ch => { Object.assign(S.filters, { chs: [String(ch)], blks: [], q: '' }); go('train/opts'); },
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), medal, reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }

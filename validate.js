@@ -9,6 +9,19 @@ export function validateBase(doc) {
   if (!Array.isArray(doc.items)) { errors.push('Champ "items" manquant.'); return { ok: false, errors, items: [] }; }
   if (doc.exam != null && (typeof doc.exam !== 'object' || Array.isArray(doc.exam) || !Object.values(doc.exam).length
     || Object.values(doc.exam).some(n => !Number.isInteger(n) || n < 1))) errors.push('Champ "exam" invalide : attendu { "bloc": nombre entier ≥ 1, … }.');
+  // Chapitres : { n, name, blk? }. Avec blk, deux matières peuvent avoir un « Ch3 » sans se mélanger.
+  const warnings = [], chs = doc.tut && doc.tut.chapters;
+  if (chs != null && !Array.isArray(chs)) errors.push('Champ "tut.chapters" invalide : attendu une liste.');
+  else if (Array.isArray(chs)) {
+    const keys = new Set(), blocks = doc.blocks && typeof doc.blocks === 'object' ? doc.blocks : null;
+    chs.forEach((c, i) => {
+      if (!c || !Number.isInteger(c.n) || c.n < 1 || typeof c.name !== 'string' || !c.name) return errors.push(`Chapitre n°${i + 1} : "n" (entier ≥ 1) et "name" sont obligatoires.`);
+      if (c.blk != null && blocks && !(c.blk in blocks)) warnings.push(`Chapitre ${c.n} (${c.name}) : la matière "${c.blk}" n'existe pas dans "blocks".`);
+      const k = (c.blk ? c.blk + ':' : '') + c.n;
+      if (keys.has(k)) errors.push(`Chapitre en double : ${k}${c.blk ? '' : ' (ajoute "blk", la matière, à chaque chapitre pour distinguer deux matières)'}.`); keys.add(k);
+    });
+    if (chs.some(c => c && c.blk) && chs.some(c => c && !c.blk)) warnings.push('Certains chapitres ont une matière ("blk"), d\'autres non : donne une matière à tous pour éviter les mélanges.');
+  }
   const seen = new Set(), items = [];
   doc.items.forEach((it, i) => {
     const where = `QCM n°${i + 1}${it && it.id ? ' (' + it.id + ')' : ''}`;
@@ -18,9 +31,10 @@ export function validateBase(doc) {
     if (typeof it.q !== 'string' || !it.q) return bad('énoncé manquant.');
     if (!it.p || LETTERS.some(l => typeof it.p[l] !== 'string')) return bad('il faut 5 propositions A à E.');
     if (it.key != null && (!Array.isArray(it.key) || it.key.some(l => !LETTERS.includes(l)))) return bad('"key" doit être une liste de lettres A–E.');
+    if (it.img != null && (typeof it.img !== 'string' || !it.img)) return bad('"img" doit être un identifiant d\'image (texte).');
     seen.add(it.id); items.push(it);
   });
-  return { ok: errors.length === 0, errors, items };
+  return { ok: errors.length === 0, errors, warnings, items };
 }
 
 // Corrections : liste ou JSONL de {id, bonnes_reponses_claude:[...]} (ou {id,key:[...]})

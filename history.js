@@ -52,8 +52,8 @@ function renderOverview(box, attempts) {
   const lt = leitner(S.stats), unseen = Math.max(0, total - S.stats.size);
   const empty = !attempts.length;
   const blocks = Object.entries(st.byBlock).map(([b, o]) => ({ b, ...o })).filter(o => o.n).sort((a, b) => a.avg - b.avg);
-  const chapters = Object.entries(st.byChapter).map(([c, o]) => ({ c: +c, ...o })).filter(o => o.n).sort((a, b) => a.avg - b.avg || b.n - a.n);
-  const chName = n => { const c = S.chapters.find(x => x.n === n); return `Ch${n}${c ? ', ' + c.name : ''}`; };
+  const chapters = Object.entries(st.byChapter).map(([c, o]) => ({ c, ...o })).filter(o => o.n).sort((a, b) => a.avg - b.avg || b.n - a.n);
+  const chName = k => { const c = S.chapters.find(x => x.k === k); return c ? `Ch${c.n}, ${c.name}` : `Ch${k}`; };
   const shownCh = F.allCh ? chapters : chapters.slice(0, 8);
   const exams = S.sessions.filter(s => s.mode === 'exam' && s.status === 'done').sort((a, b) => (a.updatedTs || 0) - (b.updatedTs || 0)).slice(-10);
   const conf = [['sure', 'Sûr'], ['mid', 'Moyen'], ['doubt', 'Doute'], ['none', 'Aucune']].filter(([k]) => st.byConf[k] && st.byConf[k].n);
@@ -91,7 +91,7 @@ function renderOverview(box, attempts) {
   C.bindSeg(C.$('#sx'), x => { F.metric = x; renderOverview(box, attempts); });
   const sm = C.$('#sm'); if (sm) sm.onchange = e => { F.mode = e.target.value; renderOverview(box, attempts); };
   const ac = C.$('#allch'); if (ac) ac.onclick = () => { F.allCh = !F.allCh; renderOverview(box, attempts); };
-  box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(+b.dataset.ch));
+  box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(b.dataset.ch));
   box.querySelectorAll('.exrow').forEach(b => b.onclick = () => C.openSession(b.dataset.id));
   box.querySelectorAll('.hd').forEach(b => b.onclick = () => C.reviewItem(b.dataset.id));
   const csv = C.$('#csv'); if (csv) csv.onclick = () => C.exportCSV();
@@ -164,7 +164,7 @@ function renderHistory(box) {
 function renderRewards(box) {
   const { level: L, badges, m } = C.rewards(), S = C.S, { esc, ic, medal } = C;
   const got = badges.filter(b => b.got).length;
-  const chs = S.chapters.filter(c => m.ch[c.n]).map(c => ({ c, ...m.ch[c.n] }));
+  const chs = S.chapters.filter(c => m.ch[c.k]).map(c => ({ c, ...m.ch[c.k] }));
   const count = t => chs.filter(x => x.tier === t).length;
   box.innerHTML = `<section class="grp"><div class="pad2 lvbig"><span class="lvn num">${L.n}</span><div class="grow"><b>${esc(L.title)}</b>
       <div class="lvbar big"><i style="--p:${L.p.toFixed(3)}"></i></div><small class="num">${L.xp} XP · encore ${L.need} XP pour le niveau ${L.n + 1}</small></div></div>
@@ -173,6 +173,6 @@ function renderRewards(box) {
     <div class="badges">${badges.map(b => `<div class="bdg ${b.got ? 'got' : ''}" title="${esc(b.desc)}"><span class="bdg-ic">${ic(b.got ? 'trophy' : 'lock', { size: 24 })}</span><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>`).join('')}</div>
     <div class="sech"><h2>Maîtrise des chapitres</h2><span class="mut num">${count('or')} or · ${count('argent')} argent · ${count('bronze')} bronze</span></div>
     <p class="mut" style="margin:0 0 6px">Bronze : la moitié des QCM vus, moyenne 50 %. Argent : 80 % vus, moyenne 70 %. Or : tout vu, moyenne 85 %. Touche un chapitre pour l'entraîner.</p>
-    <section class="grp" style="margin-top:12px"><div class="tbl st">${chs.map(x => `<button type="button" class="tr spot chrow" data-ch="${x.c.n}"><span><b>Ch${x.c.n}, ${esc(x.c.name)}</b>${medal(x.tier, 18)}</span><span class="r num">${x.seen}/${x.total}</span><div class="pb" style="--c:${C.colVar(x.avg == null ? '' : C.colorFor(x.avg))}"><i style="--p:${x.avg || 0}"></i></div><span class="r num">${x.avg == null ? '—' : Math.round(x.avg * 100) + ' %'}</span></button>`).join('') || '<p class="pad2 mut">Importe une base de QCM pour voir tes chapitres.</p>'}</div></section>`;
-  box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(+b.dataset.ch));
+    <section class="grp" style="margin-top:12px"><div class="tbl st">${chs.map(x => `<button type="button" class="tr spot chrow" data-ch="${x.c.k}"><span><b>Ch${x.c.n}, ${esc(x.c.name)}</b>${medal(x.tier, 18)}</span><span class="r num">${x.seen}/${x.total}</span><div class="pb" style="--c:${C.colVar(x.avg == null ? '' : C.colorFor(x.avg))}"><i style="--p:${x.avg || 0}"></i></div><span class="r num">${x.avg == null ? '—' : Math.round(x.avg * 100) + ' %'}</span></button>`).join('') || '<p class="pad2 mut">Importe une base de QCM pour voir tes chapitres.</p>'}</div></section>`;
+  box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(b.dataset.ch));
 }

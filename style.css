@@ -456,6 +456,7 @@ button.tr { width: 100%; background: none; border: 0; border-top: 1px solid var(
 .search input:focus-visible { outline: none; }
 .libfil { margin-top: 10px; font-size: 16px; flex: none; } .libfil:empty { display: none; }
 .lib { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 10px; padding: 2px; }
+.libgrp { grid-column: 1 / -1; margin: 8px 2px 0; font-size: 14px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--mut); }
 .lib-it { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--s1); color: var(--tx); font: inherit; text-align: left; cursor: pointer; min-height: 72px; position: relative; transition: border-color var(--dur-fast), background-color var(--dur-fast); }
 .lib-it[aria-checked="true"] { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 10%, var(--s1)); }
 .lib-tx { flex: 1; min-width: 0; display: grid; gap: 3px; } .lib-tx b { font-weight: 600; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lib-tx small { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
