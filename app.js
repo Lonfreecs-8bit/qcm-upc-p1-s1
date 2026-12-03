@@ -21,6 +21,9 @@ import { predict } from './predict.js';
 import { initOverlay } from './palette.js';
 import { dayKey, activeDays, streak, lastDays, doneToday } from './stats.js';
 import * as Cloud from './cloud.js';
+import * as Wallet from './wallet.js';
+import * as Shop from './shop.js';
+import * as Doudou from './doudou.js';
 import { initGroup, viewGroup, stopGroup, mountRaceBar, mountRaceRanking, homeGroupCard } from './group.js';
 
 const DEFAULT_EXAM = '2027-01-15';
@@ -60,12 +63,13 @@ const Q = { qhost: null, revealing: false, revealTimer: 0, busy: false, asked: f
 
 function applyPrefs() {
   const d = document.documentElement, p = S.prefs;
-  if (p.theme === 'auto') delete d.dataset.theme; else d.dataset.theme = p.theme;
+  const skin = d.dataset.skin; // un thème acheté impose son mode clair ou sombre
+  if (!skin) { if (p.theme === 'auto') delete d.dataset.theme; else d.dataset.theme = p.theme; }
   d.dataset.accent = p.accent; d.dataset.nav = p.nav;
   if (p.motion === 'auto') delete d.dataset.motion; else d.dataset.motion = p.motion;
   M.setMotion(p.motion); FX.setSound(p.sound !== 'off');
   const light = p.theme === 'light' || (p.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
-  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = light ? '#F6F7F9' : '#0D0F12';
+  const m = document.querySelector('meta[name=theme-color]'); if (m && !skin) m.content = light ? '#F6F7F9' : '#0D0F12';
 }
 async function setPref(k, v) {
   if (!PREF_OPTS[k] || !PREF_OPTS[k].includes(v)) return;
@@ -115,7 +119,8 @@ function bindFile(id, fn) { const b = $('#p-' + id), i = $('#' + id); if (!b || 
 const level = () => levelFor(S.xp);
 // badgeCtx sait tout compter depuis les réponses ; ici on lui donne les compteurs tenus à jour plutôt que de relire toute la base.
 function badgesNow() {
-  const ctx = badgeCtx({ sessions: S.sessions, m: mastery(), raceWins: S.raceWins.length });
+  const notesN = [...S.notes.values()].filter(n => n.text || n.page).length;
+  const ctx = badgeCtx({ attempts: S.attemptsLite, sessions: S.sessions, m: mastery(), raceWins: S.raceWins.length, extra: { tfN: S.tfN, tfRow: S.tfRowBest, questsDone: Wallet.questsDoneCount(), notesN, figPerfect: S.figPerfect } });
   Object.assign(ctx, { answered: S.attempts, perfect: S.perfect, streak: Math.max(S.best, streak(S.days)) });
   return evalBadges(ctx);
 }
@@ -134,6 +139,13 @@ function nextCelebration() {
   requestAnimationFrame(() => el.classList.add('on'));
   FX.chime(c.kind === 'level' ? 'level' : 'badge'); say(`${c.title}. ${c.sub}`);
   setTimeout(() => { el.classList.remove('on'); setTimeout(nextCelebration, 260); }, 2400);
+}
+async function checkQuests() {
+  try {
+    const fresh = await Wallet.checkQuests();
+    fresh.forEach(q => celebrate(/:bonus$/.test(q.id) ? `Bonus : ${q.title}` : `Quête : ${q.title}`, `+${q.reward} pièces`, 'badge'));
+    if (fresh.length) { checkBadges(); Doudou.react('quest'); updateFoot(); }
+  } catch (e) { console.error(e); }
 }
 async function checkBadges() {
   if (!S.badgesSeen) return;
@@ -168,7 +180,10 @@ async function load() {
   const att = await DB.getAll('attempts');
   S.attempts = att.length; S.days = activeDays(att); S.todayDaily = doneToday(att);
   const tfs = await DB.getAll('tf'); S.tfOk = tfs.filter(t => t.ok).length; S.tfN = tfs.length; Learn.resetCache();
-  S.xp = totalXp(att) + 2 * S.tfOk; S.perfect = att.filter(a => a.score === 1).length; S.best = bestStreak(att);
+  { let cur = 0; S.tfRowBest = 0; for (const t of tfs.sort((x, y) => x.ts - y.ts)) { cur = t.ok ? cur + 1 : 0; S.tfRowBest = Math.max(S.tfRowBest, cur); } S.tfRowCur = cur; }
+  S.attemptsLite = att.map(a => ({ ts: a.ts, score: a.score }));
+  await Wallet.load();
+  S.xp = totalXp(att) + 2 * S.tfOk; S.perfect = att.filter(a => a.score === 1).length; S.figPerfect = att.filter(a => a.score === 1 && (S.byId.get(a.itemId) || {}).img).length; S.best = bestStreak(att);
   const wk = mondayOf(Date.now()); S.week = { start: wk, n: att.filter(a => a.ts >= wk).length };
   S.raceWins = (await DB.kvGet('raceWins')) || [];
   MASTERY = null;
@@ -201,17 +216,17 @@ function renderNav() {
 function updateFoot() {
   const f = $('#sidefoot'); if (!f) return;
   const d = examDays(), st = streak(S.days);
-  f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span></span></div>${levelChip()}`;
+  f.innerHTML = `<div class="row between" style="width:100%"><span class="num">${d >= 0 ? 'J-' + d : 'Terminé'}</span><span class="row" style="gap:6px">${st ? flame(16) : ''}<span class="num">${st} j</span></span></div>${levelChip()}<a class="coinchip" href="#/shop" title="Boutique"><i></i><b class="num">${Wallet.coins()}</b></a>`;
 }
 let swipeDir = 0; // sens du dernier changement d'écran par glissement (1 : vers l'écran suivant), pour l'animation
 const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split('/')[0];
 function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, print: a => Print.viewPrint(a) };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, print: a => Print.viewPrint(a), shop: Shop.viewShop };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view === 'tf' || view === 'search' ? 'train' : view === 'print' ? 'errors' : view;
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view === 'tf' || view === 'search' ? 'train' : view === 'shop' ? 'settings' : view === 'print' ? 'errors' : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup();
   V[view](arg);
@@ -588,7 +603,7 @@ async function record(it, a, mode, ms, persist = true) {
   a.fautes = f; a.score = sc; a.done = true; a.xp = 0; a.lvUp = 0;
   if (!persist) return;
   const before = level().n;
-  a.xp = xpFor(sc); S.xp += a.xp; if (sc === 1) S.perfect++;
+  a.xp = xpFor(sc); S.xp += a.xp; if (sc === 1) { S.perfect++; if (it.img) S.figPerfect++; } S.attemptsLite.push({ ts: now, score: sc });
   if (now >= S.week.start + 7 * 864e5) S.week = { start: mondayOf(now), n: 0 };
   S.week.n++;
   const after = level().n; if (after > before) a.lvUp = after;
@@ -613,7 +628,8 @@ async function advance() {
     if (S.session !== s) return;
     persistSession(); reveal(true); updateFoot();
     if (a.lvUp) setTimeout(() => celebrate(`Niveau ${a.lvUp} atteint`, levelFor(S.xp).title, 'level'), 700);
-    setTimeout(checkBadges, a.lvUp ? 900 : 700);
+    setTimeout(checkBadges, a.lvUp ? 900 : 700); setTimeout(checkQuests, 1200);
+    Doudou.react(a.score === 1 ? 'perfect' : a.score >= 0.7 ? 'ok' : 'wrong');
     return;
   }
   if (s.mode === 'review') { S.session = s.back === 'result' ? s.parent : null; return go(s.back); }
@@ -752,6 +768,7 @@ function viewSettings() {
       <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter tout (progression, historique, base)</button><button type="button" class="btn big block brk" id="expl">${ic('download')}Exporter la progression seule (léger)</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div><div id="bprev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 7 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
     <div id="imgsec"></div>
+    <section class="grp"><div class="setrow"><span class="lb">Boutique</span><p class="desc">Thèmes, accessoires de Doudou, fond personnalisé : ${Wallet.coins()} pièces à dépenser.</p><a class="btn block big brk" href="#/shop">${ic('tag')}Ouvrir la boutique</a></div></section>
     <h2>Signalements</h2>${Reports.settingsHTML()}
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes de page, historique des sessions). La base de QCM et les réglages sont conservés.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
     <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 4</p></div>`;
@@ -828,7 +845,7 @@ const qctx = qid => { const it = S.byId.get(qid), st = S.stats.get(qid); return 
 async function exportBackup(includeBase = true) {
   try {
     const doc = buildBackup({ attempts: await DB.getAll('attempts'), state: await DB.getAll('state'), notes: await DB.getAll('notes'), settings: S.settings, lastExam: S.lastExam,
-      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), tf: await DB.getAll('tf'), reports: Reports.list(), includeBase: includeBase !== false });
+      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), tf: await DB.getAll('tf'), reports: Reports.list(), purchases: Wallet.W.purchases, questsDone: Wallet.W.questsDone, includeBase: includeBase !== false });
     download(`qcm-sauvegarde-${stamp()}${includeBase === false ? '-progression' : ''}.json`, JSON.stringify(doc), 'application/json');
     S.lastBackup = Date.now(); await DB.kvSet('lastBackup', S.lastBackup);
     toast(`Sauvegarde exportée : ${doc.attempts.length} réponse${plural(doc.attempts.length, '', 's')}, ${doc.sessions.length} session${plural(doc.sessions.length, '', 's')}`);
@@ -855,7 +872,7 @@ async function previewBackup(file) {
     bindSeg($('#bkm'), x => { mode = x; armed = false; draw(); });
     $('#dobk').onclick = async () => {
       if (mode === 'replace' && !armed) { armed = true; return draw(); }
-      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate, retention: S.settings.retention, tf: await DB.getAll('tf'), reports: Reports.list() };
+      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate, retention: S.settings.retention, tf: await DB.getAll('tf'), reports: Reports.list(), purchases: Wallet.W.purchases, questsDone: Wallet.W.questsDone };
       const plan = planImport(doc, local, mode);
       // Tout est écrit en UNE transaction : si ça échoue, la progression actuelle reste intacte.
       try { await DB.transact(plan.ops); } catch (e) { console.error(e); return toast('Import impossible : ta progression actuelle est conservée.'); }
@@ -890,6 +907,8 @@ function commands() {
   [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']].forEach(([v, l]) => c.push({ label: `Animations : ${l}`, icon: 'settings', words: 'mouvement', run: () => { setPref('motion', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['on', 'activé'], ['off', 'désactivé']].forEach(([v, l]) => c.push({ label: `Glisser entre les écrans : ${l}`, icon: 'settings', words: 'swipe balayer tactile navigation doigt', run: () => { setPref('swipe', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['on', 'activés'], ['off', 'désactivés']].forEach(([v, l]) => c.push({ label: `Sons ${l}`, icon: 'settings', words: 'son audio bruit', run: () => { setPref('sound', v); if (currentRoute() === 'settings') viewSettings(); } }));
+  c.push({ label: 'Boutique (thèmes, Doudou)', icon: 'tag', words: 'pieces boutique theme acheter doudou fond', run: () => go('shop') });
+  c.push({ label: 'Quêtes du jour', icon: 'target', words: 'quetes missions pieces', run: () => go('stats/rewards') });
   if (has) { c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'recherche texte mot enonce proposition', run: () => go('search') }); c.push({ label: 'Vrai/Faux éclair', icon: 'cards', words: 'cartes proposition eclair', run: () => go('tf') }); c.push({ label: 'Voir mes pièges récurrents', icon: 'errors', words: 'pieges erreurs propositions', run: () => { S.cTab = 'traps'; go('errors'); } }); }
   if (S.session && currentRoute() === 'q' && S.session.list[S.session.i]) c.push({ label: 'Signaler une erreur dans ce QCM', icon: 'flag', words: 'flag drapeau erreur correction enonce', run: () => Reports.openFlag(S.session.list[S.session.i].id) });
   c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('stats/rewards') });
@@ -976,20 +995,24 @@ window.addEventListener('hashchange', route);
   initGroup({ S, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, examTotal: () => examTotal(S.examBlocks), examMin: EXAM_MIN,
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
-  Notes.init({ S, DB });
+  Notes.init({ S, DB, onNotes: () => setTimeout(checkBadges, 300) });
+  Wallet.init({ S, DB, esc, badges: badgesNow, mastery });
+  Shop.init({ S, DB, $, esc, ic, toast, seg, bindSeg, FX, badges: badgesNow, applyPrefs, updateFoot });
+  Doudou.init({ level, streak: () => streak(S.days), examDays, currentRoute });
   Images.init({ S, DB, esc, ic, toast });
   Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '2', storageMode: DB.storageMode, qctx, onChange: () => { if (currentRoute() === 'settings') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
   Reports.start();
   Print.init({ S, DB, $, esc, ic, go, fmt });
   Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download, isFlagged: id => Reports.hasOpen(id),
-    onTF: () => {}, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
+    onTF: ok => { S.tfN++; if (ok) S.tfOk++; S.tfRowCur = ok ? (S.tfRowCur || 0) + 1 : 0; S.tfRowBest = Math.max(S.tfRowBest || 0, S.tfRowCur); setTimeout(checkBadges, 300); setTimeout(checkQuests, 600); }, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
     resumeSession, resumeExam, openSession, deleteSessions, exportCSV, predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }),
     trainChapter: ch => { Object.assign(S.filters, { chs: [String(ch)], blks: [], q: '' }); go('train/opts'); },
-    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), medal, reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
+    rewards: () => ({ level: level(), badges: badgesNow(), m: mastery(), coins: Wallet.coins(), questsHTML: () => Wallet.questsView() }), medal, reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
   Learn.warmIndex();
+  Doudou.sanitize(Wallet.owns); Shop.restore(); Doudou.mount(); checkQuests();
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
   document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (!document.hidden) Cloud.scheduleSync(800); });

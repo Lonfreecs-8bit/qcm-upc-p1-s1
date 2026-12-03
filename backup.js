@@ -4,13 +4,15 @@ import { replayState } from './analytics.js';
 import { mergeNote } from './notes.js';
 import { mergeReports, validateList } from './reports.js';
 import { validateBase } from './validate.js';
+import { mergePurchases } from './coins.js';
+import { CATALOG } from './catalog.js';
 
 export const BACKUP_VERSION = 2;
 
-export function buildBackup({ attempts, state, notes, settings, lastExam, sessions, pending, items, meta, tf = [], reports = [], includeBase = true, now = Date.now() }) {
+export function buildBackup({ attempts, state, notes, settings, lastExam, sessions, pending, items, meta, tf = [], reports = [], purchases = [], questsDone = [], includeBase = true, now = Date.now() }) {
   const doc = {
     kind: 'qcm-backup', schemaVersion: BACKUP_VERSION, app: 'qcm-upc', ts: now, settings, lastExam: lastExam || null,
-    attempts, state, notes, sessions, tf, reports,
+    attempts, state, notes, sessions, tf, reports, purchases, questsDone,
     corrections: items.filter(i => i.ksrc === 'claude').map(i => ({ id: i.id, key: i.key })),
   };
   if (pending && pending.endAt && !pending.race) doc.examSession = { ...pending, pausedAt: undefined, leftMs: Math.max(0, pending.endAt - (pending.pausedAt || now)) };
@@ -21,7 +23,7 @@ export function buildBackup({ attempts, state, notes, settings, lastExam, sessio
 export function validateBackup(doc) {
   if (!doc || doc.kind !== 'qcm-backup' || ![1, 2].includes(doc.schemaVersion)) return { ok: false, errors: ['Ce n\'est pas une sauvegarde de cette app.'] };
   if (!Array.isArray(doc.attempts)) return { ok: false, errors: ['Sauvegarde sans historique.'] };
-  for (const k of ['state', 'notes', 'corrections', 'sessions', 'items', 'tf', 'reports']) if (doc[k] != null && !Array.isArray(doc[k])) return { ok: false, errors: [`Sauvegarde invalide : "${k}" doit être une liste.`] };
+  for (const k of ['state', 'notes', 'corrections', 'sessions', 'items', 'tf', 'reports', 'purchases', 'questsDone']) if (doc[k] != null && !Array.isArray(doc[k])) return { ok: false, errors: [`Sauvegarde invalide : "${k}" doit être une liste.`] };
   if (doc.attempts.some(a => !a || typeof a.itemId !== 'string' || typeof a.ts !== 'number' || typeof a.score !== 'number')) return { ok: false, errors: ['Sauvegarde invalide : une réponse est incomplète.'] };
   if ((doc.state || []).some(s => !s || typeof s.id !== 'string') || (doc.notes || []).some(n => !n || typeof n.id !== 'string')) return { ok: false, errors: ['Sauvegarde invalide : entrée sans identifiant.'] };
   if ((doc.sessions || []).some(s => !s || typeof s.id !== 'string' || !Array.isArray(s.ids) || !Array.isArray(s.ans))) return { ok: false, errors: ['Sauvegarde invalide : une session est incomplète.'] };
@@ -44,7 +46,7 @@ const better = (a, b) => ((b.status === 'done') - (a.status === 'done')) || ((b.
 // local : { attempts, notes: Map, sessions: [], settings, meta, lastExam, pending, byId: Map, examDate }
 // mode : 'merge' (ajoute ce qui manque, ne supprime rien) | 'replace' (remplace la progression par celle du fichier)
 export function planImport(doc, local, mode, now = Date.now()) {
-  const ops = [], sum = { attempts: 0, sessions: 0, notes: 0, items: 0, corrections: 0, tf: 0, reports: 0 };
+  const ops = [], sum = { attempts: 0, sessions: 0, notes: 0, items: 0, corrections: 0, tf: 0, reports: 0, purchases: 0, quests: 0 };
   const merge = mode === 'merge';
   const sessKey = id => 'sess:' + id;
 
@@ -81,6 +83,17 @@ export function planImport(doc, local, mode, now = Date.now()) {
   if (doc.reports && validateList(doc.reports)) {
     const m = mergeReports(merge ? local.reports || [] : [], doc.reports);
     if (!merge || m.length !== (local.reports || []).length || JSON.stringify(m) !== JSON.stringify(local.reports || [])) { ops.push({ store: 'kv', put: m, key: 'reports' }); sum.reports = m.length; }
+  }
+
+  // Boutique et quêtes : union sans double débit ni double gain (les pièces sont recalculées, jamais copiées).
+  if (Array.isArray(doc.purchases)) {
+    const m = mergePurchases(merge ? local.purchases || [] : [], doc.purchases, CATALOG);
+    if (JSON.stringify(m) !== JSON.stringify(local.purchases || [])) { ops.push({ store: 'kv', put: m, key: 'purchases' }); sum.purchases = m.length; }
+  }
+  if (Array.isArray(doc.questsDone)) {
+    const seen = new Map(); for (const q of [...(merge ? local.questsDone || [] : []), ...doc.questsDone]) if (q && typeof q.id === 'string' && !seen.has(q.id)) seen.set(q.id, { id: q.id, reward: Math.max(0, Math.min(500, +q.reward || 0)), ts: +q.ts || 0 });
+    const m = [...seen.values()];
+    if (JSON.stringify(m) !== JSON.stringify(local.questsDone || [])) { ops.push({ store: 'kv', put: m, key: 'questsDone' }); sum.quests = m.length; }
   }
 
   // 4. Historique des sessions.

@@ -20,6 +20,8 @@
     d.dataset.accent = ['glace', 'bleu', 'violet', 'rose', 'vert', 'ambre', 'graphite'].indexOf(p.accent) >= 0 ? p.accent : 'glace';
     d.dataset.nav = ['auto', 'side', 'bottom'].indexOf(p.nav) >= 0 ? p.nav : 'auto';
     if (p.motion === 'full' || p.motion === 'reduced') d.dataset.motion = p.motion;
+    var k = JSON.parse(localStorage.getItem('qcm-upc-skin') || 'null');
+    if (k && k.vars) { d.dataset.theme = k.mode; d.dataset.skin = k.id; for (var n in k.vars) d.style.setProperty(n, k.vars[n]); }
     if (window.innerWidth >= 1000) d.dataset.wide = '';
   } catch (e) { document.documentElement.dataset.accent = 'glace'; document.documentElement.dataset.nav = 'auto'; }
 })();

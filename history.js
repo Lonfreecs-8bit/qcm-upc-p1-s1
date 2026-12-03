@@ -92,6 +92,7 @@ function renderOverview(box, attempts) {
   C.bindSeg(C.$('#sx'), x => { F.metric = x; renderOverview(box, attempts); });
   const sm = C.$('#sm'); if (sm) sm.onchange = e => { F.mode = e.target.value; renderOverview(box, attempts); };
   const ac = C.$('#allch'); if (ac) ac.onclick = () => { F.allCh = !F.allCh; renderOverview(box, attempts); };
+  questsHTML().then(x => { const q = box.querySelector('#quests'); if (q) q.innerHTML = x; });
   box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(b.dataset.ch));
   box.querySelectorAll('.exrow').forEach(b => b.onclick = () => C.openSession(b.dataset.id));
   box.querySelectorAll('.hd').forEach(b => b.onclick = () => C.reviewItem(b.dataset.id));
@@ -170,11 +171,11 @@ function renderHistory(box) {
 
 /* ---------- récompenses : niveau, badges, maîtrise ---------- */
 function renderRewards(box) {
-  const { level: L, badges, m } = C.rewards(), S = C.S, { esc, ic, medal } = C;
+  const { level: L, badges, m, coins, questsHTML } = C.rewards(), S = C.S, { esc, ic, medal } = C;
   const got = badges.filter(b => b.got).length;
   const chs = S.chapters.filter(c => m.ch[c.k]).map(c => ({ c, ...m.ch[c.k] }));
   const count = t => chs.filter(x => x.tier === t).length;
-  box.innerHTML = `<section class="grp"><div class="pad2 lvbig"><span class="lvn num">${L.n}</span><div class="grow"><b>${esc(L.title)}</b>
+  box.innerHTML = `<section class="grp"><div class="pad2 row between"><span class="coinchip"><i></i><b class="num">${coins}</b> pièces</span><a class="btn pri" href="#/shop">${ic('tag')}Boutique</a></div></section><div id="quests"></div>`+`<section class="grp"><div class="pad2 lvbig"><span class="lvn num">${L.n}</span><div class="grow"><b>${esc(L.title)}</b>
       <div class="lvbar big"><i style="--p:${L.p.toFixed(3)}"></i></div><small class="num">${L.xp} XP · encore ${L.need} XP pour le niveau ${L.n + 1}</small></div></div>
     <p class="note2">Chaque réponse rapporte 10 XP × la note, plus 5 XP pour un QCM parfait.</p></section>
     <div class="sech"><h2>Badges</h2><span class="mut num">${got} / ${badges.length}</span></div>
@@ -182,5 +183,6 @@ function renderRewards(box) {
     <div class="sech"><h2>Maîtrise des chapitres</h2><span class="mut num">${count('or')} or · ${count('argent')} argent · ${count('bronze')} bronze</span></div>
     <p class="mut" style="margin:0 0 6px">Bronze : la moitié des QCM vus, moyenne 50 %. Argent : 80 % vus, moyenne 70 %. Or : tout vu, moyenne 85 %. Touche un chapitre pour l'entraîner.</p>
     <section class="grp" style="margin-top:12px"><div class="tbl st">${chs.map(x => `<button type="button" class="tr spot chrow" data-ch="${x.c.k}"><span><b>Ch${x.c.n}, ${esc(x.c.name)}</b>${medal(x.tier, 18)}</span><span class="r num">${x.seen}/${x.total}</span><div class="pb" style="--c:${C.colVar(x.avg == null ? '' : C.colorFor(x.avg))}"><i style="--p:${x.avg || 0}"></i></div><span class="r num">${x.avg == null ? '—' : Math.round(x.avg * 100) + ' %'}</span></button>`).join('') || '<p class="pad2 mut">Importe une base de QCM pour voir tes chapitres.</p>'}</div></section>`;
+  questsHTML().then(x => { const q = box.querySelector('#quests'); if (q) q.innerHTML = x; });
   box.querySelectorAll('.chrow').forEach(b => b.onclick = () => C.trainChapter(b.dataset.ch));
 }
