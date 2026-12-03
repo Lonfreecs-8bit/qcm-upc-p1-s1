@@ -62,9 +62,11 @@ function viewReco() {
       <span class="reco-tx"><b>${esc(r.title)}</b><small>${esc(r.why)}</small></span><span class="reco-n num">${r.list.length}<small>QCM</small></span></button>`).join('')}
       ${recos.length ? '' : '<p class="mut">Aucune recommandation pour le moment.</p>'}</div>
     <div class="trbar"><div class="grow">${lastF && lastN ? `<button type="button" class="linkbtn" id="again" style="padding-left:0">${ic('back', { size: 18 })} Comme la dernière fois : ${esc(scopeText(lastF))}${lastF.n ? ` · ${Math.min(lastF.n, lastN)} QCM` : ''}</button>` : ''}</div>
+      <button type="button" class="btn big brk" id="gtf">${ic('cards', { size: 18 })}Vrai / Faux éclair</button><button type="button" class="btn big brk" id="gsr">${ic('search', { size: 18 })}Rechercher</button>
       <button type="button" class="btn pri big brk" id="go">Composer mon entraînement<kbd>↵</kbd></button></div></div>`;
   C.$('#view').querySelectorAll('.reco').forEach(b => b.onclick = () => launch(recos[+b.dataset.i].list));
   $('#go').onclick = () => C.go('train/pick');
+  $('#gtf').onclick = () => C.go('tf'); $('#gsr').onclick = () => C.go('search');
   const ag = $('#again'); if (ag) ag.onclick = () => startFiltered(lastF);
 }
 

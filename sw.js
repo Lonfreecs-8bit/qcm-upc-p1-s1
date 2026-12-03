@@ -1,10 +1,10 @@
 // Stratégie : on sert le cache tout de suite (rapide, hors-ligne), et on le met à jour en arrière-plan.
 // Une mise à jour du code est donc appliquée au lancement suivant, sans avoir à changer cette version.
 // Changer CACHE reste utile pour forcer un nettoyage complet (ajout ou retrait de fichiers).
-const CACHE = 'qcm-upc-v1';
+const CACHE = 'qcm-upc-v2';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'app.js', 'db.js', 'scoring.js', 'scheduler.js', 'validate.js', 'select.js',
-  'icons.js', 'motion.js', 'stats.js', 'analytics.js', 'backup.js', 'history.js', 'palette.js', 'config.js', 'cloud.js', 'group.js', 'gamify.js', 'recommend.js', 'train.js', 'fx.js', 'fonts/inter-500.woff2', 'fonts/inter-600.woff2', 'fonts/inter-700.woff2'];
+  'icons.js', 'motion.js', 'stats.js', 'analytics.js', 'backup.js', 'history.js', 'palette.js', 'config.js', 'cloud.js', 'group.js', 'gamify.js', 'recommend.js', 'train.js', 'fx.js', 'fsrs.js', 'notes.js', 'learn.js', 'traps.js', 'search.js', 'predict.js', 'print.js', 'reports.js', 'fonts/inter-500.woff2', 'fonts/inter-600.woff2', 'fonts/inter-700.woff2'];
 
 self.addEventListener('install', e => {
   // cache: 'reload' : on ne copie pas une version périmée du cache HTTP du navigateur

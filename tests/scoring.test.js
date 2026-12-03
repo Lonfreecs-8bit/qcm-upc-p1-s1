@@ -11,9 +11,10 @@ test('barème UPC : 1 / 0,7 / 0,1 / 0', () => {
   assert.equal(score(['B', 'D', 'E'], k), 0);
   assert.equal(fautes([], ['A']), 1);
 });
-test('Leitner : 1 faute (0,7) garde la boîte, 2 fautes la remet à 0', () => {
-  const now = Date.UTC(2026, 10, 30);
-  assert.equal(next({ box: 3 }, 0.7, now).box, 3);
-  assert.equal(next({ box: 3 }, 0.1, now).box, 0);
-  assert.equal(next({ box: 3 }, 1, now).box, 4);
+test('Répétition espacée : une réussite espace, 1 faute raccourcit, 2 fautes ramènent vite', () => {
+  const t0 = Date.UTC(2026, 10, 1), later = t0 + 10 * 864e5;
+  let st = next(undefined, 1, t0); st = next(st, 1, t0 + 864e5 * 2); st = next(st, 1, t0 + 864e5 * 6);
+  const ok = next(st, 1, later), hard = next(st, 0.7, later), ko = next(st, 0.1, later);
+  assert.ok(ok.due > hard.due && hard.due >= ko.due); assert.ok(ko.s < st.s); assert.equal(ko.lapses, st.lapses + 1);
+  assert.ok(ok.box >= hard.box && hard.box >= ko.box);
 });

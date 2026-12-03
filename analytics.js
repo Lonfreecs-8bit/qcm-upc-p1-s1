@@ -79,7 +79,7 @@ export function leitner(stateMap, now = Date.now()) {
 }
 
 // Reconstruit l'état de répétition espacée de chaque QCM en rejouant ses réponses dans l'ordre.
-export function replayState(attempts, examDate) {
+export function replayState(attempts, examDate, retention = 0.9) {
   const by = new Map();
   for (const a of attempts) { if (typeof a.score !== 'number') continue; (by.get(a.itemId) || by.set(a.itemId, []).get(a.itemId)).push(a); }
   const out = [];
@@ -87,8 +87,8 @@ export function replayState(attempts, examDate) {
     arr.sort((x, y) => x.ts - y.ts);
     let st = null, n = 0;
     for (const a of arr) {
-      const ns = nextState(st ? { box: st.box, due: st.due } : undefined, a.score, a.ts, examDate);
-      n++; st = { id, box: ns.box, due: ns.due, n, last: a.score, lastTs: a.ts, lastConf: a.conf || null };
+      const ns = nextState(st || undefined, a.score, a.ts, examDate, { conf: a.conf, retention });
+      n++; st = { id, box: ns.box, due: ns.due, s: ns.s, d: ns.d, reps: ns.reps, lapses: ns.lapses, n, last: a.score, lastTs: a.ts, lastConf: a.conf || null };
     }
     out.push(st);
   }

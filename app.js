@@ -12,6 +12,11 @@ import { bestStreak } from './analytics.js';
 import * as FX from './fx.js';
 import { initTrain, viewTrain } from './train.js';
 import * as M from './motion.js';
+import * as Learn from './learn.js';
+import * as Notes from './notes.js';
+import * as Print from './print.js';
+import * as Reports from './reports.js';
+import { predict } from './predict.js';
 import { initOverlay } from './palette.js';
 import { dayKey, activeDays, streak, lastDays, doneToday } from './stats.js';
 import * as Cloud from './cloud.js';
@@ -36,6 +41,7 @@ const PREF_OPTS = { theme: ['auto', 'dark', 'light'], accent: ACCENTS.map(a => a
 const DEF_PREFS = { theme: 'auto', accent: 'glace', nav: 'auto', motion: 'auto', sound: 'on', swipe: 'on' };
 const cleanPrefs = p => { const o = { ...DEF_PREFS }; for (const k in PREF_OPTS) if (p && PREF_OPTS[k].includes(p[k])) o[k] = p[k]; return o; };
 
+Reports.captureErrors(); // journal des erreurs JavaScript, joint aux signalements de bug
 const S = {
   items: [], byId: new Map(), stats: new Map(), notes: new Map(), blocks: {}, chapters: [], examBlocks: EXAM_BLOCKS,
   settings: { examDate: DEFAULT_EXAM }, session: null, pending: null, mode: 'indexeddb', lastExam: null, lastBackup: null, attempts: 0,
@@ -149,12 +155,18 @@ async function load() {
   S.byId = new Map(S.items.map(i => [i.id, i]));
   S.stats = new Map((await DB.getAll('state')).map(s => [s.id, s]));
   S.notes = new Map((await DB.getAll('notes')).map(n => [n.id, n]));
-  S.settings = Object.assign({ examDate: DEFAULT_EXAM }, (await DB.kvGet('settings')) || {});
+  S.settings = Object.assign({ examDate: DEFAULT_EXAM, retention: 0.9 }, (await DB.kvGet('settings')) || {});
+  // Passage à FSRS : tout QCM dont l'état n'a pas de stabilité (ancienne version, ou sauvegarde ancienne) est recalculé en rejouant l'historique.
+  if ([...S.stats.values()].some(st => !(st.s > 0))) {
+    const all = await DB.getAll('attempts');
+    if (all.length) { const states = replayState(all, S.settings.examDate, S.settings.retention); await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); S.stats = new Map(states.map(st => [st.id, st])); }
+  }
   S.lastExam = (await DB.kvGet('lastExam')) || null;
   S.lastBackup = (await DB.kvGet('lastBackup')) || null;
   const att = await DB.getAll('attempts');
   S.attempts = att.length; S.days = activeDays(att); S.todayDaily = doneToday(att);
-  S.xp = totalXp(att); S.perfect = att.filter(a => a.score === 1).length; S.best = bestStreak(att);
+  const tfs = await DB.getAll('tf'); S.tfOk = tfs.filter(t => t.ok).length; S.tfN = tfs.length; Learn.resetCache();
+  S.xp = totalXp(att) + 2 * S.tfOk; S.perfect = att.filter(a => a.score === 1).length; S.best = bestStreak(att);
   const wk = mondayOf(Date.now()); S.week = { start: wk, n: att.filter(a => a.ts >= wk).length };
   S.raceWins = (await DB.kvGet('raceWins')) || [];
   MASTERY = null;
@@ -164,6 +176,7 @@ async function load() {
   // anciens filtres (numéros de chapitre) : on ne garde que les clés qui existent encore
   S.filters.chs = (S.filters.chs || []).map(String).filter(k => S.chapters.some(c => c.k === k));
   S.sessions = await DB.sessAll();
+  try { await Reports.load(); } catch (e) { console.error(e); }
   const saved = await DB.kvGet('examSession');
   S.pending = saved && saved.endAt ? saved : null;
   // Badges déjà connus : au tout premier lancement de cette version, tout ce qui est acquis est considéré comme vu (pas d'avalanche de bannières).
@@ -193,10 +206,10 @@ const currentRoute = () => (location.hash.replace(/^#\/?/, '') || 'home').split(
 function route() {
   const h = location.hash.replace(/^#\/?/, '') || 'home';
   const [name, arg] = h.split('/');
-  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult };
+  const V = { home: viewHome, train: viewTrain, exam: viewExam, errors: viewErrors, stats: viewStats, group: viewGroup, settings: viewSettings, q: viewQuestion, result: viewResult, tf: Learn.viewTF, search: Learn.viewSearch, print: a => Print.viewPrint(a) };
   const view = V[name] ? name : 'home';
   document.body.dataset.route = view;
-  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view;
+  const active = view === 'q' ? (S.session ? S.session.tab : 'train') : view === 'result' ? (S.session ? S.session.tab : 'home') : view === 'tf' || view === 'search' ? 'train' : view === 'print' ? 'errors' : view;
   document.querySelectorAll('#tabs a, #side a').forEach(a => { const on = a.dataset.t === active; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   clearInterval(timerId); endReveal(); stopGroup();
   V[view](arg);
@@ -278,9 +291,9 @@ function viewHome() {
 }
 
 /* ---------- SESSIONS ---------- */
-function startSession(mode, list, tab) {
+function startSession(mode, list, tab, label = '') {
   if (!list.length) return toast('Aucun QCM à traiter.');
-  S.session = { id: newId(), createdTs: Date.now(), mode, tab, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now() };
+  S.session = { id: newId(), createdTs: Date.now(), mode, tab, label, list, i: 0, ans: list.map(() => ({ picked: [], conf: null, done: false, score: null })), startTs: Date.now() };
   go('q');
 }
 async function startExamSession(list, saved) {
@@ -352,7 +365,7 @@ async function deleteSessions(ids, { withAnswers = false } = {}) {
     if (S.session && (ids.includes(S.session.id) || (ids.includes('pending-exam') && S.session.mode === 'exam'))) S.session = null;
     if (withAnswers) {
       const set = new Set(ids), n = await DB.deleteAttemptsWhere(a => a.sid && set.has(a.sid));
-      const states = replayState(await DB.getAll('attempts'), S.settings.examDate);
+      const states = replayState(await DB.getAll('attempts'), S.settings.examDate, S.settings.retention);
       await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]);
       await load(); updateFoot(); Cloud.afterLocalReset();
       toast(`${ids.length} session${plural(ids.length, '', 's')} supprimée${plural(ids.length, '', 's')}, ${n} réponse${plural(n, '', 's')} retirée${plural(n, '', 's')}`);
@@ -537,7 +550,7 @@ function renderPanel(anim) {
   const p = $('#panel');
   const L = level(), alerts = flags.length || it.ksrc === 'claude';
   p.innerHTML = `<div class="pr pr-top"><label>Note</label><span class="scw"><span class="score" id="score">${fmt(sc)}</span><small class="mut">/ 1</small></span><span class="badge ${sc === 1 ? 'ok' : sc === 0 ? 'ko' : 'wa'}">${f} faute${plural(f, '', 's')}</span>
-      <span class="grow"></span><button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
+      <span class="grow"></span>${Reports.flagHTML(it)}${Learn.favHTML(it)}<button type="button" class="linkbtn pmore" id="pmore" aria-expanded="false" aria-controls="pdet">${alerts ? `<span class="dot" style="background:var(--wa)"></span>` : ''}Détails</button></div>
     <div class="pdet" id="pdet">
     ${a.xp != null && s.mode !== 'exam' ? `<div class="pr"><label>XP</label><span class="xpg num ${a.xp ? '' : 'mut'}">+${a.xp || 0}</span><span class="grow lvmini"><span class="num">Niv. ${L.n}</span><span class="lvbar"><i style="--p:${L.p.toFixed(3)}"></i></span></span></div>` : ''}
     <div class="pr"><label>Détail</label><span class="grow">${esc(detail)}</span></div>
@@ -547,19 +560,24 @@ function renderPanel(anim) {
     ${it.note && !flags.length ? `<div class="pr"><label>Note</label><span class="grow mut">${esc(it.note)}</span></div>` : ''}
     ${it.ksrc === 'claude' ? al('Corrigé établi par Claude : à vérifier dans ton cours ou le Tutorat.') : ''}
     <div class="pr"><label>Cours</label><span class="grow">${esc(tutLabel(it))}<small style="display:block;font-size:16px">${esc(t ? tutConf(t.conf) : '')}${t && t.alt ? ' · autre possibilité : Ch' + t.alt.join(', Ch') : ''}</small></span></div>
-    <div class="pr"><label for="notep">Ma page</label><input id="notep" class="note-page" type="text" inputmode="numeric" placeholder="ex. 512" aria-label="Ma page exacte dans le Tut" value="${esc(nt ? nt.page : '')}"><kbd>P</kbd></div></div>
+    <div class="pr"><label for="notep">Ma page</label><input id="notep" class="note-page" type="text" inputmode="numeric" placeholder="ex. 512" aria-label="Ma page exacte dans le Tut" value="${esc(nt ? nt.page : '')}"><kbd>P</kbd></div>
+    ${Learn.notesHTML(it)}</div>
     <div class="acts2"><span></span><button type="button" class="btn pri brk" id="nx">${label}<kbd>↵</kbd></button></div>`;
   p.className = 'panel in' + (anim && !M.reduced() ? '' : ' now'); p.hidden = false; $('#qgrid').classList.add('rev');
+  const rer = () => { const open = p.classList.contains('open'); renderPanel(false); if (open) { p.classList.add('open'); const b = $('#pmore'); if (b) b.setAttribute('aria-expanded', 'true'); } };
+  Learn.bindNotes(p, it, rer);
+  const fv = p.querySelector('#nfav'); if (fv) fv.onclick = async () => { const on = await Learn.toggleFav(it); fv.classList.toggle('on', on); fv.setAttribute('aria-pressed', String(on)); toast(on ? 'Ajouté aux favoris' : 'Retiré des favoris'); };
   const nl = p.querySelector('.note-page');
   nl.onchange = () => saveNote(it, nl.value); nl.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); nl.blur(); } };
   const sc_el = p.querySelector('#score');
   if (anim && !M.reduced()) { sc_el.textContent = ''; setTimeout(() => { if (sc_el.isConnected) M.roll(sc_el, fmt(sc)); }, 260); }
 }
 async function saveNote(it, page) {
-  const n = { id: it.id, page: page.trim() };
-  if (n.page) { S.notes.set(it.id, n); await DB.put('notes', n); } else { S.notes.delete(it.id); await DB.del('notes', it.id); }
+  await Notes.saveNote(it.id, { page: page.trim() || null });
   toast('Page enregistrée');
 }
+// XP gagnée hors QCM (cartes Vrai/Faux) : ajoutée à l'XP affichée, recalculée à chaque chargement depuis le store « tf ».
+function addXp(n) { S.xp += n; updateFoot(); }
 async function record(it, a, mode, ms, persist = true) {
   const f = fautes(a.picked, it.key), sc = scoreFromFautes(f), now = Date.now();
   a.fautes = f; a.score = sc; a.done = true; a.xp = 0; a.lvUp = 0;
@@ -570,8 +588,8 @@ async function record(it, a, mode, ms, persist = true) {
   S.week.n++;
   const after = level().n; if (after > before) a.lvUp = after;
   const prev = S.stats.get(it.id);
-  const ns = nextState(prev ? { box: prev.box, due: prev.due } : undefined, sc, now, S.settings.examDate);
-  const st = { id: it.id, box: ns.box, due: ns.due, n: (prev ? prev.n : 0) + 1, last: sc, lastTs: now, lastConf: a.conf || null };
+  const ns = nextState(prev, sc, now, S.settings.examDate, { conf: a.conf, retention: S.settings.retention });
+  const st = { id: it.id, box: ns.box, due: ns.due, s: ns.s, d: ns.d, reps: ns.reps, lapses: ns.lapses, n: (prev ? prev.n : 0) + 1, last: sc, lastTs: now, lastConf: a.conf || null };
   S.stats.set(it.id, st);
   await DB.put('attempts', { itemId: it.id, ts: now, mode, picked: a.picked.slice(), fautes: f, score: sc, conf: a.conf || null, ms, sid: S.session && S.session.id || null });
   await DB.put('state', st);
@@ -672,9 +690,16 @@ function startReview(it, a, done = true, back = 'result') {
 }
 
 /* ---------- CARNET D'ERREURS ---------- */
+const errTabs = cur => seg('ctab', [['errors', 'Erreurs'], ['traps', 'Pièges'], ['mine', 'Mes QCM']], cur, '', 'Carnet');
 function viewErrors() {
   const v = $('#view');
   if (!S.items.length) return go('home');
+  const tab = S.cTab || 'errors';
+  if (tab !== 'errors') {
+    v.innerHTML = `<div class="page"><h1>Carnet</h1><div style="margin:14px 0">${errTabs(tab)}</div><div id="cbody"></div></div>`;
+    bindSeg($('#ctab'), x => { S.cTab = x; viewErrors(); });
+    return tab === 'traps' ? Learn.renderTraps($('#cbody')) : Learn.renderMine($('#cbody'));
+  }
   let errs = S.items.filter(it => { const s = S.stats.get(it.id); return s && s.last < 1; });
   const all = errs.length;
   if (S.sureOnly) errs = errs.filter(it => S.stats.get(it.id).lastConf === 'sure');
@@ -685,8 +710,9 @@ function viewErrors() {
   const chNum = (b, k) => { const c = S.chapters.find(x => x.k === k); return c ? c.n : k === '_' ? 1e9 : parseInt(String(k).split(':').pop(), 10) || 1e9; };
   const bKeys = Object.keys(byB).sort((a, b) => (bOrder.indexOf(a) < 0 ? 1e9 : bOrder.indexOf(a)) - (bOrder.indexOf(b) < 0 ? 1e9 : bOrder.indexOf(b)) || a.localeCompare(b));
   v.innerHTML = `<div class="page"><h1>Carnet d'erreurs</h1><p class="sub num">${all} erreur${plural(all, '', 's')} en cours</p>
+    <div style="margin:14px 0 0">${errTabs('errors')}</div>
     <div class="row wrap" style="margin:18px 0 4px"><button type="button" class="btn brk" id="fs" aria-pressed="${S.sureOnly}" style="${S.sureOnly ? 'border-color:var(--acc);color:var(--acc)' : ''}">Sûr de moi</button>
-      <span class="grow"></span><button type="button" class="btn pri brk" id="rev" ${errs.length ? '' : 'disabled'}>Réviser (${errs.length})</button></div>
+      <span class="grow"></span><button type="button" class="btn brk" id="eprint" ${errs.length ? '' : 'disabled'}>${ic('print', { size: 18 })}Imprimer / PDF</button><button type="button" class="btn pri brk" id="rev" ${errs.length ? '' : 'disabled'}>Réviser (${errs.length})</button></div>
     ${!errs.length ? '<section class="grp"><div class="pad2"><p class="mut">Rien à revoir pour le moment. Les QCM ratés apparaîtront ici avec leur matière et leur source.</p></div></section>' : ''}
     ${bKeys.map(b => `<h2>${esc(S.blocks[b] || 'Matière non identifiée')}</h2>${Object.keys(byB[b]).sort((x, y) => chNum(b, x) - chNum(b, y)).map(k => `<div class="row between" style="margin:10px 0 4px"><b>${esc(chTitle(b, k))}</b>${k !== '_' ? `<button type="button" class="linkbtn trch" data-ch="${esc(k)}">S'entraîner sur ce chapitre</button>` : ''}</div><div>${byB[b][k].map(it => {
       const st = S.stats.get(it.id), nt = S.notes.get(it.id);
@@ -694,6 +720,8 @@ function viewErrors() {
         <small>${esc(examName(it))}, Q${esc(it.n)}, ${esc(tutLabel(it))}${nt && nt.page ? ' · <b>ma page : ' + esc(nt.page) + '</b>' : ''}${st.lastConf === 'sure' ? ' · <b style="color:var(--ko)">sûr de toi</b>' : ''}</small></button>`;
     }).join('')}</div>`).join('')}`).join('')}</div>`;
   v.querySelectorAll('.trch').forEach(b => b.onclick = () => { Object.assign(S.filters, { chs: [b.dataset.ch], blks: [], q: '', pick: 'weak' }); go('train/opts'); });
+  bindSeg($('#ctab'), x => { S.cTab = x; viewErrors(); });
+  $('#eprint').onclick = () => { Print.setList(null); go('print/errors'); };
   $('#fs').onclick = () => { S.sureOnly = !S.sureOnly; viewErrors(); };
   $('#rev').onclick = () => startSession('errors', errs.slice().sort(() => Math.random() - .5), 'errors');
   v.querySelectorAll('.item').forEach(b => b.onclick = () => { S.session = null; startReview(S.byId.get(b.dataset.id), { picked: [], conf: null }, false, 'errors'); });
@@ -711,26 +739,35 @@ function viewSettings() {
       <div class="setrow"><span class="lb">Animations</span><p class="desc">Auto suit « Réduire les animations » du système. Réduites : seulement des fondus rapides (pas d'éclats).</p>${seg('pm', [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']], P.motion, '', 'Animations')}</div>
       <div class="setrow"><span class="lb">Sons</span><p class="desc">Petit son quand une réponse est juste, à chaque niveau et à chaque badge. Coupé si l'iPad est en mode silencieux.</p>${seg('ps', [['on', 'Activés'], ['off', 'Désactivés']], P.sound, '', 'Sons')}</div>
       <div class="setrow"><span class="lb">Glisser entre les écrans</span><p class="desc">Glisse le doigt vers la gauche ou la droite pour passer à l'écran suivant ou précédent (Accueil, Entraîner, Examen, Carnet, Stats, Groupe, Réglages). Sans effet pendant une question ni depuis le bord de l'écran.</p>${seg('pw', [['on', 'Activé'], ['off', 'Désactivé']], P.swipe, '', 'Glisser entre les écrans')}</div></section>
+    <section class="grp"><div class="setrow"><span class="lb">Rétention visée</span><p class="desc">Un QCM revient quand tu as environ cette chance de t'en souvenir. Plus c'est haut, plus tu révises souvent. 90 % convient à la plupart des cas.</p>${seg('pr', [['0.8', '80 %'], ['0.85', '85 %'], ['0.9', '90 %'], ['0.95', '95 %']], String(S.settings.retention || 0.9), '', 'Rétention visée')}</div></section>
     <section class="grp"><div class="setrow"><label class="lb" for="ed">Date de l'examen</label><p class="desc">Les révisions sont plafonnées pour que tout soit revu avant cette date.</p><input type="date" id="ed" value="${esc(S.settings.examDate)}"></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Base de QCM</span><p class="desc num">${S.items.length} QCM chargés, ${n} notés, ${imgCount()} sur schéma exclus, ${S.items.filter(i => !Array.isArray(i.key)).length} sans corrigé (non notés).</p>
       <div style="display:grid;gap:12px">${fileBtn('fbase', 'Importer ou mettre à jour la base', '.json,application/json', 'upload')}${fileBtn('fcor', 'Importer des corrections (JSON ou JSONL)', '.json,.jsonl,.txt', 'upload')}</div><div id="prev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Sauvegarde de ta progression</span><p class="desc num">${S.attempts} réponse${plural(S.attempts, '', 's')} enregistrée${plural(S.attempts, '', 's')} sur cet appareil${S.lastBackup ? ', dernière sauvegarde le ' + new Date(S.lastBackup).toLocaleDateString('fr-FR') : ''}. La sauvegarde contient tes réponses, ta répétition espacée, tes notes, ton historique de sessions et (si tu veux) la base de QCM. L'iPad et le PC ne partagent rien : exporte d'un côté, puis importe en « Fusionner » de l'autre. Supprimer l'icône ou vider Safari efface tout.</p>
       <div style="display:grid;gap:12px"><button type="button" class="btn pri big block brk" id="exp">${ic('download')}Exporter tout (progression, historique, base)</button><button type="button" class="btn big block brk" id="expl">${ic('download')}Exporter la progression seule (léger)</button>${fileBtn('fbk', 'Importer une sauvegarde', '.json,application/json', 'upload')}</div><div id="bprev"></div></div></section>
     <section class="grp"><div class="setrow"><span class="lb">Clavier</span><p class="desc">Palette ${MOD} K, raccourcis A à E, ↵, flèches, ${MOD} 1 à 7 pour changer d'écran.</p><button type="button" class="btn block big" id="khelp">${ic('keyboard')}Voir les raccourcis<kbd>?</kbd></button></div></section>
+    <h2>Signalements</h2>${Reports.settingsHTML()}
     <section class="grp"><div class="setrow"><span class="lb">Remise à zéro</span><p class="desc">Efface la progression de cet appareil (réponses, répétition espacée, notes de page, historique des sessions). La base de QCM et les réglages sont conservés.</p><button type="button" class="btn ko big block" id="rst">Effacer ma progression</button></div></section>
     <p class="mut" style="margin-top:18px;font-size:16px">Stockage : ${S.mode === 'indexeddb' ? 'IndexedDB (fiable)' : '⚠ mémoire seulement (mode privé ?) : exporte souvent.'} · version 4</p></div>`;
   bindSeg($('#pt'), x => setPref('theme', x)); bindSeg($('#pn'), x => setPref('nav', x)); bindSeg($('#pm'), x => setPref('motion', x)); bindSeg($('#ps'), x => { setPref('sound', x); if (x === 'on') FX.chime('perfect'); }); bindSeg($('#pw'), x => setPref('swipe', x));
   const sw = v.querySelector('.swatches');
   sw.addEventListener('click', e => { const b = e.target.closest('.swa'); if (!b) return; sw.querySelectorAll('.swa').forEach(x => x.setAttribute('aria-checked', String(x === b))); setPref('accent', b.dataset.v); });
   sw.addEventListener('keydown', e => { if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return; const bs = [...sw.querySelectorAll('.swa')], i = bs.indexOf(document.activeElement); if (i < 0) return; e.preventDefault(); const nx = bs[(i + (e.key === 'ArrowRight' ? 1 : bs.length - 1)) % bs.length]; nx.focus(); nx.click(); });
+  bindSeg($('#pr'), async x => {
+    S.settings.retention = +x; await DB.kvSet('settings', S.settings);
+    const all = await DB.getAll('attempts');
+    if (all.length) { const states = replayState(all, S.settings.examDate, S.settings.retention); await DB.transact([{ store: 'state', clear: true }, ...states.map(st => ({ store: 'state', put: st }))]); S.stats = new Map(states.map(st => [st.id, st])); }
+    updateFoot(); toast('Rétention enregistrée : les dates de révision sont recalculées');
+  });
   $('#ed').onchange = async e => { if (!e.target.value) return; S.settings.examDate = e.target.value; await DB.kvSet('settings', S.settings); updateFoot(); toast('Date enregistrée'); };
   bindFile('fbase', previewBase); bindFile('fcor', applyCorrections); bindFile('fbk', previewBackup);
   $('#exp').onclick = () => exportBackup(true); $('#expl').onclick = () => exportBackup(false);
   $('#khelp').onclick = () => ov.openHelp();
+  Reports.bindSettings(v);
   let ask = false;
   $('#rst').onclick = async () => {
     if (!ask) { ask = true; $('#rst').textContent = 'Appuie encore pour confirmer'; return; }
-    for (const st of ['attempts', 'state', 'notes']) await DB.clear(st);
+    for (const st of ['attempts', 'state', 'notes', 'tf']) await DB.clear(st);
     for (const x of S.sessions) await DB.sessDel(x.id); S.sessions = [];
     for (const k of ['lastExam', 'examSession', 'badgesSeen', 'raceWins']) await DB.kvDel(k);
     await load();
@@ -779,10 +816,12 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const stamp = () => new Date().toISOString().slice(0, 10);
+// Contexte joint à un signalement de QCM : chapitre, dernière réponse, écran.
+const qctx = qid => { const it = S.byId.get(qid), st = S.stats.get(qid); return { ch: it && chKey(it), blk: it && it.blk, last: st ? st.last : null, route: currentRoute() }; };
 async function exportBackup(includeBase = true) {
   try {
     const doc = buildBackup({ attempts: await DB.getAll('attempts'), state: await DB.getAll('state'), notes: await DB.getAll('notes'), settings: S.settings, lastExam: S.lastExam,
-      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), includeBase: includeBase !== false });
+      sessions: S.sessions, pending: S.pending, items: S.items, meta: await DB.kvGet('meta'), tf: await DB.getAll('tf'), reports: Reports.list(), includeBase: includeBase !== false });
     download(`qcm-sauvegarde-${stamp()}${includeBase === false ? '-progression' : ''}.json`, JSON.stringify(doc), 'application/json');
     S.lastBackup = Date.now(); await DB.kvSet('lastBackup', S.lastBackup);
     toast(`Sauvegarde exportée : ${doc.attempts.length} réponse${plural(doc.attempts.length, '', 's')}, ${doc.sessions.length} session${plural(doc.sessions.length, '', 's')}`);
@@ -809,7 +848,7 @@ async function previewBackup(file) {
     bindSeg($('#bkm'), x => { mode = x; armed = false; draw(); });
     $('#dobk').onclick = async () => {
       if (mode === 'replace' && !armed) { armed = true; return draw(); }
-      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate };
+      const local = { attempts: await DB.getAll('attempts'), notes: S.notes, sessions: S.sessions, settings: S.settings, meta: await DB.kvGet('meta'), lastExam: S.lastExam, pending: S.pending, byId: S.byId, examDate: S.settings.examDate, retention: S.settings.retention, tf: await DB.getAll('tf'), reports: Reports.list() };
       const plan = planImport(doc, local, mode);
       // Tout est écrit en UNE transaction : si ça échoue, la progression actuelle reste intacte.
       try { await DB.transact(plan.ops); } catch (e) { console.error(e); return toast('Import impossible : ta progression actuelle est conservée.'); }
@@ -844,6 +883,8 @@ function commands() {
   [['auto', 'Auto'], ['full', 'Complètes'], ['reduced', 'Réduites']].forEach(([v, l]) => c.push({ label: `Animations : ${l}`, icon: 'settings', words: 'mouvement', run: () => { setPref('motion', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['on', 'activé'], ['off', 'désactivé']].forEach(([v, l]) => c.push({ label: `Glisser entre les écrans : ${l}`, icon: 'settings', words: 'swipe balayer tactile navigation doigt', run: () => { setPref('swipe', v); if (currentRoute() === 'settings') viewSettings(); } }));
   [['on', 'activés'], ['off', 'désactivés']].forEach(([v, l]) => c.push({ label: `Sons ${l}`, icon: 'settings', words: 'son audio bruit', run: () => { setPref('sound', v); if (currentRoute() === 'settings') viewSettings(); } }));
+  if (has) { c.push({ label: 'Rechercher dans les QCM', icon: 'search', words: 'recherche texte mot enonce proposition', run: () => go('search') }); c.push({ label: 'Vrai/Faux éclair', icon: 'cards', words: 'cartes proposition eclair', run: () => go('tf') }); c.push({ label: 'Voir mes pièges récurrents', icon: 'errors', words: 'pieges erreurs propositions', run: () => { S.cTab = 'traps'; go('errors'); } }); }
+  if (S.session && currentRoute() === 'q' && S.session.list[S.session.i]) c.push({ label: 'Signaler une erreur dans ce QCM', icon: 'flag', words: 'flag drapeau erreur correction enonce', run: () => Reports.openFlag(S.session.list[S.session.i].id) });
   c.push({ label: 'Voir mes récompenses (niveau, badges)', icon: 'stats', words: 'xp niveau badge medaille maitrise', run: () => go('stats/rewards') });
   if (has) c.push({ label: 'Composer un entraînement', icon: 'train', words: 'chapitre bloc bibliotheque', run: () => go('train/pick') });
   return c;
@@ -898,6 +939,7 @@ document.addEventListener('keydown', e => {
   const mod = e.metaKey || e.ctrlKey, key = e.key || '';
   if (mod && !e.altKey && key.toLowerCase() === 'k') { e.preventDefault(); ov.openPalette(); return; }
   if (mod && !e.altKey && /^[1-6]$/.test(key)) { e.preventDefault(); go(NAV[+key - 1][0]); return; }
+  if (!typing && !mod && Learn.tfKey(e)) return;
   if (typing || mod || e.altKey || e.repeat) return;
   const r = currentRoute();
   if (key === '?') { e.preventDefault(); ov.openHelp(); return; }
@@ -927,12 +969,19 @@ window.addEventListener('hashchange', route);
   initGroup({ S, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, examTotal: () => examTotal(S.examBlocks), examMin: EXAM_MIN,
     pickRaceIds: (n = 0) => (n ? pickQuick(S.items, new Map(), n, Math.random, S.examBlocks) : pickExam(S.items, new Map(), Math.random, S.examBlocks)).map(i => i.id),
     startRace, levelFor, myXp: () => S.xp, myWeek: () => (Date.now() < S.week.start + 7 * 864e5 ? S.week.n : 0), onRaceWin: noteRaceWin });
+  Notes.init({ S, DB });
+  Reports.init({ S, DB, esc, ic, toast, seg, bindSeg, version: '2', storageMode: DB.storageMode, qctx, onChange: () => { if (currentRoute() === 'settings') viewSettings(); }, refreshSettings: () => { if (currentRoute() === 'settings') viewSettings(); } });
+  Reports.start();
+  Print.init({ S, DB, $, esc, ic, go, fmt });
+  Learn.init({ S, DB, $, esc, ic, go, toast, seg, bindSeg, fmt, scorable, startSession, addXp, FX, download, isFlagged: id => Reports.hasOpen(id),
+    onTF: () => {}, reviewItem: (it, back) => { if (it) { S.session = null; startReview(it, { picked: [], conf: null }, false, back); } }, printList: (kind, ids) => { Print.setList(ids); go('print/' + kind); } });
   initTrain({ S, $, esc, ic, go, toast, plural, colorFor, colVar, seg, bindSeg, startSession, mastery });
   initHistory({ S, DB, $, esc, ic, toast, go, fmt, plural, colorFor, colVar, scorable, seg, bindSeg, streak, tutLabel, modeLabel: m => MODE_LABEL[m] || m,
-    resumeSession, resumeExam, openSession, deleteSessions, exportCSV,
+    resumeSession, resumeExam, openSession, deleteSessions, exportCSV, predict: async () => predict({ items: S.items, attempts: await DB.getAll('attempts'), blocks: S.examBlocks, scorable }),
     trainChapter: ch => { Object.assign(S.filters, { chs: [String(ch)], blks: [], q: '' }); go('train/opts'); },
     rewards: () => ({ level: level(), badges: badgesNow(), m: mastery() }), medal, reviewItem: id => { const it = S.byId.get(id); if (it) startReview(it, { picked: [], conf: null }, false, 'stats'); } });
   try { await load(); } catch (e) { console.error(e); }
+  Learn.warmIndex();
   try { await Cloud.init(id => { const it = S.byId.get(id); return it ? { blk: it.blk, ch: it.tut && it.tut.ch } : null; }); } catch (e) { console.error(e); }
   addEventListener('online', () => Cloud.scheduleSync(500));
   document.addEventListener('visibilitychange', () => { markPause(document.hidden); if (!document.hidden) Cloud.scheduleSync(800); });

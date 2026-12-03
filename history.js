@@ -83,6 +83,7 @@ function renderOverview(box, attempts) {
         <div class="boxes" role="img" aria-label="Répartition des QCM par boîte">${lt.boxes.map((n, i) => { const m = Math.max(1, ...lt.boxes); return `<div><i style="height:${Math.round(n / m * 100)}%" title="${n} QCM"></i><b>${n}</b><span>${INTERVALS[i]} j</span></div>`; }).join('')}</div>
         <p class="mut num" style="margin-top:12px">${lt.due} à revoir maintenant, ${lt.soon} dans les 7 jours, ${unseen} jamais vu${C.plural(unseen, '', 's')}.</p></div></section>
     </div></div>
+    ${empty ? '' : '<h2>Prévision de note</h2><section class="grp" id="fc"><div class="pad2"><p class="mut">Calcul en cours…</p></div></section>'}
     ${exams.length ? `<h2>Examens blancs</h2><section class="grp"><div class="tbl st">${exams.map(s => { const r = s.max ? s.score / s.max : 0; return `<button type="button" class="tr spot exrow" data-id="${C.esc(s.id)}">${prow(fmtWhen(s.updatedTs), `${C.fmt(s.score)} / ${s.max}`, r)}</button>`; }).join('')}</div></section>` : ''}
     ${st.hardest.length ? `<h2>QCM les plus difficiles <small class="mut">au moins 2 réponses</small></h2><div>${st.hardest.map(h => { const it = S.byId.get(h.id); if (!it) return ''; return `<button type="button" class="item spot hd" data-id="${C.esc(h.id)}"><div class="row between"><span>${C.esc(it.q.slice(0, 80))}…</span><span class="badge ${h.avg < .4 ? 'ko' : 'wa'}">${C.fmt(h.avg)}</span></div><small>${h.n} réponses, ${C.esc(C.tutLabel(it))}</small></button>`; }).join('')}</div>` : ''}`}
     <h2>Données</h2><section class="grp"><div class="pad2"><p class="mut">Un fichier CSV avec une ligne par réponse (date, mode, bloc, chapitre, note, temps, certitude) pour l'ouvrir dans un tableur.</p>
@@ -95,6 +96,13 @@ function renderOverview(box, attempts) {
   box.querySelectorAll('.exrow').forEach(b => b.onclick = () => C.openSession(b.dataset.id));
   box.querySelectorAll('.hd').forEach(b => b.onclick = () => C.reviewItem(b.dataset.id));
   const csv = C.$('#csv'); if (csv) csv.onclick = () => C.exportCSV();
+  const fc = C.$('#fc'); if (fc && C.predict) C.predict().then(p => {
+    if (!fc.isConnected) return;
+    if (!p.ok) { fc.innerHTML = `<div class="pad2"><p class="mut">${C.esc(p.reason)}</p></div>`; return; }
+    const f = x => C.fmt(Math.round(x * 10) / 10);
+    fc.innerHTML = `<div class="pad2"><div class="kpis" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px"><div><label>Pire cas probable</label><b>${f(p.lo)}</b></div><div><label>Médiane</label><b>${f(p.median)}<small> / ${p.total}</small></b></div><div><label>Meilleur cas probable</label><b>${f(p.hi)}</b></div></div>
+      <p class="mut" style="margin-top:12px">2 000 examens simulés d'après tes résultats des 60 derniers jours, bloc par bloc. La fourchette contient 8 cas sur 10. C'est une estimation, pas une promesse.</p></div>`;
+  }).catch(e => { console.error(e); fc.innerHTML = ''; });
 }
 
 /* ---------- historique ---------- */
